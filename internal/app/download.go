@@ -55,14 +55,14 @@ func (a *app) download(tr music.Track) {
 			song.Close()
 			return
 		}
-		a.post(func() { a.toast = T("Downloading…") })
+		a.post(func() { a.toast.Set(T("Downloading…")) })
 		err = song.SaveTo(path)
 		a.post(func() {
 			if err != nil {
 				a.actionFailed(lib, err, T("Couldn't download this song"))
 				return
 			}
-			a.toast = Tf("Downloaded %s", tr.Name)
+			a.toast.Set(Tf("Downloaded %s", tr.Name))
 		})
 	}()
 }

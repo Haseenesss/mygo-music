@@ -12,6 +12,7 @@ export function Home() {
       <Hero />
       <Features />
       <Plugins />
+      <Apps />
     </Layout>
   )
 }
@@ -87,6 +88,8 @@ type Feature = {
   title: [string, string]
   body: [string, string]
   wide?: boolean
+  // full spans the whole row, its extra beside its text.
+  full?: boolean
   extra?: () => JSX.Element
 }
 
@@ -166,6 +169,16 @@ const features: Feature[] = [
     body: ['Just like this website. Give it a try.', '和这个网站一样——试试看。'],
     extra: () => <ThemeSwitch labels class="feature-theme" />,
   },
+  {
+    icon: 'terminal',
+    title: ['The DJ of your coding agent', '编程智能体的 DJ'],
+    body: [
+      'Ask Claude Code, Codex, Cursor or any agent that speaks MCP to put something on, queue a song, read the lyrics or make a playlist, without leaving the terminal. Add MyGo Music to them in one click from Settings, and it starts by itself when they need it.',
+      '让 Claude Code、Codex、Cursor 或任何支持 MCP 的智能体帮你放歌、排队、看歌词、建歌单，不用离开终端。在设置里一键添加，智能体需要时它会自己启动。',
+    ],
+    full: true,
+    extra: () => <AgentSession />,
+  },
 ]
 
 function Features() {
@@ -199,7 +212,7 @@ function Features() {
       <div class="features">
         <For each={features}>
           {(f) => (
-            <article class="feature" classList={{ wide: f.wide }}>
+            <article class="feature" classList={{ wide: f.wide, full: f.full }}>
               <div class="feature-icon">
                 <Icon name={f.icon} size={20} />
               </div>
@@ -235,6 +248,32 @@ function Files() {
         )}
       </For>
     </ul>
+  )
+}
+
+// A coding agent putting music on, as its terminal shows it.
+function AgentSession() {
+  const t = useT()
+  return (
+    <div class="agent-session" role="img" aria-label={t('A coding agent playing music in MyGo Music', '编程智能体在 MyGo Music 里放歌')}>
+      <div class="agent-bar" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </div>
+      <p class="agent-ask">
+        <span class="agent-prompt">❯</span> {t('put on something calm while I refactor', '重构的时候放点舒缓的音乐')}
+      </p>
+      <p class="agent-call">
+        <span class="agent-dot">⏺</span> mygo-music · search <span class="agent-arg">"quiet piano" · playlists</span>
+      </p>
+      <p class="agent-call">
+        <span class="agent-dot">⏺</span> mygo-music · play <span class="agent-arg">playlist:netease:31415</span>
+      </p>
+      <p class="agent-say">
+        {t('♪ Playing “Gymnopédie No. 1” from Quiet Piano, then 41 more. Good luck with the refactor.', '♪ 正在播放「Quiet Piano」里的《Gymnopédie No. 1》，之后还有 41 首。重构顺利！')}
+      </p>
+    </div>
   )
 }
 
@@ -352,6 +391,73 @@ function Plugins() {
             </a>
           </div>
         </div>
+      </div>
+    </section>
+  )
+}
+
+const apps: { name: string; url: string; icon: string; body: [string, string] }[] = [
+  {
+    name: 'Screenflare',
+    url: 'https://screenflare.app',
+    icon: '/apps/screenflare.png',
+    body: [
+      'Screen recordings that edit themselves. Zooms on every click, a smoother cursor and a backdrop, for the Mac.',
+      '会自己剪辑的屏幕录制。每次点击自动放大，光标更平滑，还能加上背景，适用于 Mac。',
+    ],
+  },
+  {
+    name: 'Downbit',
+    url: 'https://downbit.app',
+    icon: '/apps/downbit.png',
+    body: [
+      'Download video and audio from the web, in a native app or on the command line. One Go binary, with no Python, yt-dlp or FFmpeg.',
+      '从网页下载视频与音频，有原生应用，也有命令行。由 Go 写成的单个程序，无需 Python、yt-dlp 或 FFmpeg。',
+    ],
+  },
+]
+
+function Apps() {
+  const t = useT()
+  return (
+    <section id="apps" class="section">
+      <div class="section-head">
+        <p class="eyebrow">{t('Other apps', '其他应用')}</p>
+        <h2 class="display">
+          <Tr
+            en={
+              <>
+                <span>From the same</span> <span>author.</span>
+              </>
+            }
+            zh={
+              <>
+                <span>同一位作者，</span>
+                <span>还做了这些。</span>
+              </>
+            }
+          />
+        </h2>
+        <p class="lede">
+          {t(
+            'Two more apps for the desktop, each one made to do a single thing well.',
+            '另外两款桌面应用，各自专注做好一件事。',
+          )}
+        </p>
+      </div>
+      <div class="apps">
+        <For each={apps}>
+          {(a) => (
+            <a class="feature app" href={a.url}>
+              <img class="app-icon" src={a.icon} alt="" width={72} height={72} />
+              <div class="app-text">
+                <h3>{a.name}</h3>
+                <p>{t(...a.body)}</p>
+                <span class="app-url">{a.url.replace('https://', '')}</span>
+              </div>
+            </a>
+          )}
+        </For>
       </div>
     </section>
   )

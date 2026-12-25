@@ -7,19 +7,6 @@ import (
 	"strings"
 )
 
-// Topic is the topic on GitHub that a repository with a plugin takes, for the
-// app to list it among those to install.
-const Topic = "mygo-music-plugin"
-
-// Listing is a repository with a plugin, as GitHub lists it.
-type Listing struct {
-	Repo        string `json:"repo"` // owner/repo
-	Description string `json:"description,omitempty"`
-	Stars       int    `json:"stars,omitempty"`
-	// Official says it's MyGo Music's own: its author's.
-	Official bool `json:"official,omitempty"`
-}
-
 // officialOwner is who makes MyGo Music, whose plugins are its own.
 const officialOwner = "egoist"
 

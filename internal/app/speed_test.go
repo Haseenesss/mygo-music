@@ -27,7 +27,7 @@ func TestChooseSpeed(t *testing.T) {
 		t.Fatalf("plays at %v, keeps %v", a.pl.Speed(), a.settings.Speed)
 	}
 
-	a.nowPlaying = true
+	a.nowPlaying.Set(true)
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()

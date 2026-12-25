@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"mygo-music/internal/player"
@@ -18,6 +19,7 @@ func (a *app) setSpeed(s float64) {
 	a.pl.SetSpeed(s)
 	a.settings.Speed = a.pl.Speed()
 	a.settings.save()
+	a.speed.Set(a.pl.Speed())
 	if a.win != nil {
 		// The Controls menu checks the speed it plays at.
 		a.setMenu()
@@ -27,23 +29,29 @@ func (a *app) setSpeed(s float64) {
 
 // speedButton says how fast what's playing plays, in color, or in fg at 1,
 // and its menu changes it.
-func (a *app) speedButton(c *ui.Context, fg, color, hover ui.Color) {
-	speed := a.pl.Speed()
-	if speed == 1 {
-		color = fg
-	}
-	b := ui.ButtonBase(c.Key("speed")).Height(28).PaddingX(6).Radius(6).Label(T("Playback Speed")).Tooltip(T("Playback Speed"))
-	if b.Hovered() {
-		b.Background(hover)
-	}
+func (a *app) speedButton(fg, color, hover style.Color) {
+	b := ui.ButtonBase().Key("speed").Style(
+		style.Height(28), style.Padding(0, 6, 0, 6), style.Radius(6),
+		style.Align(style.Center), style.Justify(style.Center),
+		style.Hover(style.Background(hover)),
+	).FocusRing(false).Label(T("Playback Speed")).Tooltip(T("Playback Speed"))
 	b.Children(func() {
-		ui.Text(c, speedLabel(speed)).FontSize(12).FontWeight(600).FontFeatures("tnum").TextColor(color)
+		ui.Text(func() string { return speedLabel(a.speed.Get()) }).Style(
+			style.FontSize(12), style.FontWeight(600), style.FontFeatures("tnum"),
+			style.TextColor(func() style.Color {
+				if a.speed.Get() == 1 {
+					return fg
+				}
+				return color
+			}),
+		)
 	})
 	b.Menu(func(m *ui.Menu) {
+		speed := a.speed.Peek()
 		for _, s := range player.Speeds {
-			if m.Item(speedLabel(s)).Checked(s == speed).Chosen() {
+			m.Item(speedLabel(s)).Checked(s == speed).OnClick(func() {
 				a.setSpeed(s)
-			}
+			})
 		}
 	})
 }
