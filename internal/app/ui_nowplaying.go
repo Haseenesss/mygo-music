@@ -646,8 +646,9 @@ func (a *app) nowPlayingBody(artFn func() *artwork, tintFn, accentFn func() styl
 					a.npRise(ui.Box().Style(style.Margin(14, 0, 18, 0)), 3).Children(func() {
 						a.transportDyn(white, white.Alpha(0.45), accentFn, 28)
 					})
-					a.npRise(ui.Row().Style(style.Justify(style.Center)), 4).Children(func() {
+					a.npRise(ui.Row().Style(style.Justify(style.Center), style.Align(style.Center), style.Gap(6)), 4).Children(func() {
 						a.volumeSlider(white.Alpha(0.7), white.Alpha(0.18), 180)
+						a.speedButton(white.Alpha(0.7), accentFn, white.Alpha(0.12))
 					})
 					ui.Box().Key("under-controls").Style(style.Grow(1), style.Basis(0))
 				})

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -141,50 +142,67 @@ const (
 	rowFeature rowKind = iota
 	rowTitle
 	rowTrack
-	rowAlbums
-	rowArtists
-	rowPlaylists
-	rowShows
-	rowStations
-	rowLinks
+	rowCards
 	rowEmpty
 )
 
+// homeCards is how many cards a section of Home shows until the listener asks
+// for all of it.
+const homeCards = 8
+
+// cardCount is how many cards a section has, of whatever kinds: they fill its
+// rows one after another, so a few of one kind don't take a row of their own.
+func cardCount(sec *music.Section) int {
+	return len(sec.Albums) + len(sec.Artists) + len(sec.Playlists) + len(sec.Shows) + len(sec.Stations) + len(sec.Links)
+}
+
+// homeCapped reports whether a section of Home has more cards than it shows
+// until the listener asks, with no page of its own to show them on.
+func homeCapped(sec *music.Section, pageID string) bool {
+	return pageID == "" && sec.MorePage == "" && cardCount(sec) > homeCards
+}
+
 // browseLayout lays out page in rows. The first section of Home, if tracks, is
-// the card that leads it.
-func browseLayout(page *music.Browse, pageID string, cols int) []browseRow {
+// the card that leads it. A section of Home shows homeCards of its cards, but
+// those open says to show all of.
+func browseLayout(page *music.Browse, pageID string, cols int, open func(sec *music.Section) bool) []browseRow {
 	var rows []browseRow
-	cards := func(kind rowKind, s, n int) {
-		for from := 0; from < n; from += cols {
-			rows = append(rows, browseRow{kind, s, from, min(from+cols, n)})
-		}
-	}
 	for s := range page.Sections {
 		sec := &page.Sections[s]
 		if s == 0 && pageID == "" && len(sec.Tracks) > 0 {
 			rows = append(rows, browseRow{rowFeature, s, 0, 0})
-			if len(sec.Albums)+len(sec.Artists)+len(sec.Playlists)+len(sec.Shows)+len(sec.Stations)+len(sec.Links) == 0 {
+			if cardCount(sec) == 0 {
 				continue
 			}
-		} else if sec.Title != "" || sec.MorePage != "" {
+		} else if sec.Title != "" || sec.MorePage != "" || homeCapped(sec, pageID) {
 			rows = append(rows, browseRow{rowTitle, s, 0, 0})
+		}
+		// A section of songs with a few cards among them, as a mix in Listen
+		// Again, has the cards under its title: after all its songs, they sat
+		// apart from it, over the next section's title.
+		n := cardCount(sec)
+		if homeCapped(sec, pageID) && !open(sec) {
+			n = homeCards
+		}
+		for from := 0; from < n; from += cols {
+			rows = append(rows, browseRow{rowCards, s, from, min(from+cols, n)})
 		}
 		if s != 0 || pageID != "" {
 			for i := range sec.Tracks {
 				rows = append(rows, browseRow{rowTrack, s, i, i})
 			}
 		}
-		cards(rowAlbums, s, len(sec.Albums))
-		cards(rowArtists, s, len(sec.Artists))
-		cards(rowPlaylists, s, len(sec.Playlists))
-		cards(rowShows, s, len(sec.Shows))
-		cards(rowStations, s, len(sec.Stations))
-		cards(rowLinks, s, len(sec.Links))
-		if sec.Empty != "" && len(sec.Tracks)+len(sec.Albums)+len(sec.Artists)+len(sec.Playlists)+len(sec.Shows)+len(sec.Stations)+len(sec.Links) == 0 {
+		if sec.Empty != "" && len(sec.Tracks)+cardCount(sec) == 0 {
 			rows = append(rows, browseRow{rowEmpty, s, 0, 0})
 		}
 	}
 	return rows
+}
+
+// homeSectionOpen reports whether the listener asked for all of a section of
+// Home's cards.
+func (a *app) homeSectionOpen(sec *music.Section) bool {
+	return slices.Contains(a.homeOpen.Get(), sec.Title)
 }
 
 type browseListItem struct {
@@ -201,7 +219,7 @@ func (a *app) browseRows(page *music.Browse, pageID string, header func()) {
 	now := c.Now()
 	items := ui.NewMemoFunc(func() []browseListItem {
 		cols := a.columns(156)
-		layout := browseLayout(page, pageID, cols)
+		layout := browseLayout(page, pageID, cols, a.homeSectionOpen)
 		out := make([]browseListItem, 0, len(layout)+1)
 		out = append(out, browseListItem{header: true, cols: cols})
 		for i, r := range layout {
@@ -228,7 +246,7 @@ func (a *app) browseRows(page *music.Browse, pageID string, header func()) {
 			}
 			ui.Box().Style(style.Padding(0, 12, below, 12)).Children(func() { a.featureCard(sec, pageID, r.section, now) })
 		case rowTitle:
-			a.browseTitle(sec, r.section == 0)
+			a.browseTitle(sec, r.section == 0, homeCapped(sec, pageID))
 		case rowTrack:
 			a.trackRow(sec.Tracks, r.from, true, "")
 		case rowEmpty:
@@ -243,27 +261,51 @@ func (a *app) browseRows(page *music.Browse, pageID string, header func()) {
 	l.Key(a.route.Peek()).TrackScroll(a.pageScroll).ScrollbarInsets(style.Pad(top, 0, bottom, 0))
 }
 
-// browseTitle is a section's title, with a way to all of it if there's more.
-func (a *app) browseTitle(sec *music.Section, first bool) {
+// browseTitle is a section's title, with a way to all of it if there's more:
+// its page, or for a section of Home with more cards than it shows, the rest
+// of them in place.
+func (a *app) browseTitle(sec *music.Section, first, capped bool) {
 	margin := float32(34)
 	if first {
 		margin = 0
 	}
 	ui.Row().Style(style.Margin(margin, 12, 14, 12), style.Align(style.Baseline)).Children(func() {
 		ui.Text(sec.Title).Style(style.FontSize(19), style.FontWeight(700), style.LetterSpacing(-0.3), style.Grow(1), style.Shrink(1), style.MinWidth(0))
-		if sec.MorePage != "" {
-			more := ui.ButtonBase().Key("more").Style(
-				style.Padding(2, 8), style.Radius(6),
-				style.Hover(style.Background(a.pal.hover)),
-			).FocusRing(false).Label(T("See All"))
-			more.Children(func() {
-				ui.Text(T("See All")).Style(style.FontSize(13), style.TextColor(a.pal.muted))
-			})
-			more.OnClick(func() {
-				a.open(route{page: pageBrowse, id: sec.MorePage})
-			})
+		if sec.MorePage == "" && !capped {
+			return
 		}
+		label := T("See All")
+		if capped && a.homeSectionOpen(sec) {
+			label = T("Show Less")
+		}
+		more := ui.ButtonBase().Key("more").Style(
+			style.Padding(2, 8), style.Radius(6),
+			style.Hover(style.Background(a.pal.hover)),
+		).FocusRing(false).Label(label)
+		more.Children(func() {
+			ui.Text(label).Style(style.FontSize(13), style.TextColor(a.pal.muted))
+		})
+		more.OnClick(func() {
+			if sec.MorePage != "" {
+				a.open(route{page: pageBrowse, id: sec.MorePage})
+				return
+			}
+			a.toggleHomeSection(sec.Title)
+		})
 	})
+}
+
+// toggleHomeSection shows all of a section of Home's cards, or only the first
+// of them again.
+func (a *app) toggleHomeSection(title string) {
+	open := slices.Clone(a.homeOpen.Peek())
+	for i, t := range open {
+		if t == title {
+			a.homeOpen.Set(slices.Delete(open, i, i+1))
+			return
+		}
+	}
+	a.homeOpen.Set(append(open, title))
 }
 
 // cardRowGap is the room under a row of cards.
@@ -274,26 +316,46 @@ const cardRowGap = 28
 func (a *app) cardRow(sec *music.Section, r browseRow, cols int) {
 	ui.Box().Style(style.Columns(style.Repeat(cols, style.Fr(1))), style.GapX(20), style.Margin(0, 12, cardRowGap, 12)).Children(func() {
 		for i := r.from; i < r.to; i++ {
-			switch r.kind {
-			case rowAlbums:
-				a.albumCard(&sec.Albums[i])
-			case rowArtists:
-				a.artistCard(&sec.Artists[i])
-			case rowPlaylists:
-				a.playlistCard(&sec.Playlists[i])
-			case rowShows:
-				a.showCard(&sec.Shows[i])
-			case rowStations:
-				a.stationCard(&sec.Stations[i])
-			case rowLinks:
-				l := &sec.Links[i]
-				page := l.Page
-				a.coverCard(l.Title, l.ImageURL, l.Subtitle, nil, func() {
-					a.open(route{page: pageBrowse, id: page})
-				}).Key(page)
-			}
+			a.sectionCard(sec, i)
 		}
 	})
+}
+
+// sectionCard is a section's card i, counting its albums, then its artists,
+// playlists, shows, stations and links.
+func (a *app) sectionCard(sec *music.Section, i int) {
+	if i < len(sec.Albums) {
+		a.albumCard(&sec.Albums[i])
+		return
+	}
+	i -= len(sec.Albums)
+	if i < len(sec.Artists) {
+		a.artistCard(&sec.Artists[i])
+		return
+	}
+	i -= len(sec.Artists)
+	if i < len(sec.Playlists) {
+		a.playlistCard(&sec.Playlists[i])
+		return
+	}
+	i -= len(sec.Playlists)
+	if i < len(sec.Shows) {
+		a.showCard(&sec.Shows[i])
+		return
+	}
+	i -= len(sec.Shows)
+	if i < len(sec.Stations) {
+		a.stationCard(&sec.Stations[i])
+		return
+	}
+	i -= len(sec.Stations)
+	if i < len(sec.Links) {
+		l := &sec.Links[i]
+		page := l.Page
+		a.coverCard(l.Title, l.ImageURL, l.Subtitle, nil, func() {
+			a.open(route{page: pageBrowse, id: page})
+		}).Key(page)
+	}
 }
 
 // sectionOf finds the section a section's page shows.

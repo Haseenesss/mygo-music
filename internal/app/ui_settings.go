@@ -566,6 +566,34 @@ func (a *app) settingsSections(p palette) []settingsSection {
 					func() bool { a.settingsRev.Get(); return !s.Notch },
 					func(v bool) { s.NotchVirtual = v; a.changed() })
 			})
+			// Only with a choice: more than one display, or one picked
+			// that is gone.
+			if ds := displays(); len(ds) > 1 || s.NotchDisplay != "" {
+				row(T("Display"), T("The screen it shows on, such as the built-in one with the notch while another is the main display"), func() {
+					picks := notchDisplayPicks(displays(), s.NotchDisplayID, s.NotchDisplay)
+					labels := make([]string, len(picks))
+					for i, p := range picks {
+						labels[i] = p.label
+					}
+					choice("notch-display", T("Display"), labels, func() int {
+						a.settingsRev.Get()
+						for i, p := range notchDisplayPicks(displays(), s.NotchDisplayID, s.NotchDisplay) {
+							if p.chosen {
+								return i
+							}
+						}
+						return 0
+					}, func(i int) {
+						picks := notchDisplayPicks(displays(), s.NotchDisplayID, s.NotchDisplay)
+						if i >= len(picks) || picks[i].gone {
+							return
+						}
+						s.NotchDisplayID, s.NotchDisplay = picks[i].id, picks[i].name
+						a.changed()
+						a.notch.locate()
+					})
+				})
+			}
 		})
 	}
 

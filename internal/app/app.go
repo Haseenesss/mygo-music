@@ -235,7 +235,7 @@ type app struct {
 	settingPending  map[string]*settingWrite      // last queued value per source/key
 	settingEditsRev *ui.Signal[int]
 
-	homeOpen map[string]bool // the sections of Home, by title, showing all their cards
+	homeOpen *ui.Signal[[]string] // the sections of Home, by title, showing all their cards
 	// Where the page and the sidebar are scrolled, kept while Now Playing
 	// covers them, unbuilt.
 	pageScroll     *ui.ScrollState
@@ -243,6 +243,7 @@ type app struct {
 	pageBottomPad  *ui.Signal[float32] // extra bottom padding of the current scrollable page
 	scrolled       route               // the page pageScroll is of
 	settingsScroll *ui.ScrollState
+	scrollGen      *ui.Signal[int] // counts the scroll states pageScroll has been; written as pages turn
 	// places are where the pages one can go back or forward to were left,
 	// for them to show again there; returning tells that the page shown was
 	// gone back or forward to, rather than opened anew.
@@ -333,7 +334,9 @@ func newApp() *app {
 		toast:           ui.NewSignal(""),
 		settingText:     map[string]*ui.Signal[string]{},
 		settingEditsRev: ui.NewSignal(0),
+		homeOpen:        ui.NewSignalFunc([]string(nil), slices.Equal),
 		pageScroll:      ui.NewScrollState(),
+		scrollGen:       ui.NewSignal(0).OwnedWrite(),
 		navScroll:       ui.NewScrollState(),
 		pageBottomPad:   ui.NewSignal(float32(32)),
 		settingsScroll:  ui.NewScrollState(),

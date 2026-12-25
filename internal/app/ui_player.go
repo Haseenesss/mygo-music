@@ -589,7 +589,7 @@ func (a *app) playerBar() {
 		ui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(controls), style.Justify(style.End), style.Align(style.Center), style.Gap(4)).Children(func() {
 			// How fast it plays, while something does.
 			ui.Show(func() bool { return a.ps.track.Get() != nil }, func() {
-				a.speedButton(p.muted, p.accent, p.hover)
+				a.speedButton(p.muted, func() style.Color { return p.accent }, p.hover)
 			})
 			iconButtonDyn(
 				func() *ui.SVG { return iconLyrics },

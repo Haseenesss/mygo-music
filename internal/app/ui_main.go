@@ -43,6 +43,7 @@ func (a *app) view() {
 
 	// Mirror scroll edges from pageScroll so both UI and tests read them.
 	ui.Watch(func() [2]bool {
+		a.scrollGen.Get() // the scroll state a page now uses, watched anew
 		y := a.pageScroll.Y()
 		maxY := a.pageScroll.MaxY()
 		extra := float32(32)
@@ -573,6 +574,7 @@ func (a *app) turnPage(r route) {
 		p = place{scroll: ui.NewScrollState()}
 	}
 	a.pageScroll, a.scrolled, a.returning = p.scroll, r, false
+	bump(a.scrollGen)
 	// Keep only the places of pages there's a way back or forward to.
 	for rt := range a.places {
 		if !slices.Contains(a.history, rt) && !slices.Contains(a.forward, rt) {

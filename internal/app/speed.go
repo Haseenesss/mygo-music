@@ -28,8 +28,9 @@ func (a *app) setSpeed(s float64) {
 }
 
 // speedButton says how fast what's playing plays, in color, or in fg at 1,
-// and its menu changes it.
-func (a *app) speedButton(fg, color, hover style.Color) {
+// and its menu changes it. color is read where it shows, for an accent that
+// follows the cover.
+func (a *app) speedButton(fg style.Color, color func() style.Color, hover style.Color) {
 	b := ui.ButtonBase().Key("speed").Style(
 		style.Height(28), style.Padding(0, 6, 0, 6), style.Radius(6),
 		style.Align(style.Center), style.Justify(style.Center),
@@ -42,7 +43,7 @@ func (a *app) speedButton(fg, color, hover style.Color) {
 				if a.speed.Get() == 1 {
 					return fg
 				}
-				return color
+				return color()
 			}),
 		)
 	})
