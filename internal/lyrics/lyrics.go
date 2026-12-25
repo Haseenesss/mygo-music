@@ -124,25 +124,63 @@ func Build(lrc, translation string) []Line {
 		lines[i].Words = SpreadWords(lines[i].Text, lines[i].At, end)
 	}
 	// Translations go to the line nearest their time.
+	applyTranslationLRC(lines, translation)
+	return lines
+}
+
+// HasTranslation reports whether any line already carries a translation.
+func HasTranslation(lines []Line) bool {
+	for _, l := range lines {
+		if l.Translation != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// MergeTranslation fills missing translations on lines from extra, matching
+// each translated line to the nearest sung line within 1.5s.
+func MergeTranslation(lines []Line, extra *music.Lyrics) []Line {
+	if len(lines) == 0 || extra == nil || HasTranslation(lines) {
+		return lines
+	}
+	if extra.Translation != "" {
+		applyTranslationLRC(lines, extra.Translation)
+		return lines
+	}
+	for _, sl := range extra.Lines {
+		if sl.Translation == "" {
+			continue
+		}
+		at := time.Duration(sl.Start) * time.Millisecond
+		attachTranslation(lines, at, sl.Translation)
+	}
+	return lines
+}
+
+func applyTranslationLRC(lines []Line, translation string) {
 	for _, t := range parseLRC(translation) {
 		if t.Text == "" {
 			continue
 		}
-		best, bestGap := -1, 1500*time.Millisecond
-		for i := range lines {
-			gap := lines[i].At - t.At
-			if gap < 0 {
-				gap = -gap
-			}
-			if gap < bestGap {
-				best, bestGap = i, gap
-			}
+		attachTranslation(lines, t.At, t.Text)
+	}
+}
+
+func attachTranslation(lines []Line, at time.Duration, text string) {
+	best, bestGap := -1, 1500*time.Millisecond
+	for i := range lines {
+		gap := lines[i].At - at
+		if gap < 0 {
+			gap = -gap
 		}
-		if best >= 0 && lines[best].Translation == "" {
-			lines[best].Translation = t.Text
+		if gap < bestGap {
+			best, bestGap = i, gap
 		}
 	}
-	return lines
+	if best >= 0 && lines[best].Translation == "" {
+		lines[best].Translation = text
+	}
 }
 
 // SpreadWords splits text into words, each Chinese, Japanese or Korean

@@ -357,7 +357,7 @@ func (a *app) pluginInstalled(id string) error {
 // comes back. The last one on stays, as there would be nothing to show.
 func (a *app) removePlugin(lib *library) {
 	p := pluginOf(lib)
-	if p == nil || (len(a.libs) == 1 && a.libs[0] == lib) {
+	if p == nil || (isBrowsable(lib) && len(a.libs) == 1 && a.libs[0] == lib) {
 		return
 	}
 	a.allLibs = slices.DeleteFunc(slices.Clone(a.allLibs), func(l *library) bool { return l == lib })

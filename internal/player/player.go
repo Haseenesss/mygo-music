@@ -32,6 +32,9 @@ type Player struct {
 	Quiet func(func())
 	// Source finds the source of an ID, or nil if it's gone.
 	Source func(id string) music.Source
+	// LyricsProviders returns enabled plugins that can look up lyrics for any
+	// track by metadata, used as fallback or to add translations.
+	LyricsProviders func() []music.LyricsProvider
 	// Failed, if set, hears that a source said the listener has something to
 	// do first: ErrSignIn or ErrSetup.
 	Failed func(source string, err error)
@@ -835,13 +838,32 @@ func (p *Player) loadCover(gen int, t *music.Track) {
 	}()
 }
 
-// loadLyrics asks the source of t for its lyrics, if it has any.
+// loadLyrics asks the source of t for its lyrics, if it has any, then falls
+// back to enabled standalone lyrics providers (or merges their translations).
 func (p *Player) loadLyrics(gen int, src music.Source, t music.Track) {
+	var providers []music.LyricsProvider
+	if p.LyricsProviders != nil {
+		providers = p.LyricsProviders()
+	}
 	go func() {
 		var lines []lyrics.Line
 		if src != nil && src.Can("lyrics") {
 			if l, err := src.Lyrics(t.ID); err == nil && l != nil {
 				lines = lyrics.FromSource(l)
+			}
+		}
+		for _, lp := range providers {
+			if len(lines) > 0 && lyrics.HasTranslation(lines) {
+				break
+			}
+			extra, err := lp.LyricsFor(t)
+			if err != nil || extra == nil {
+				continue
+			}
+			if len(lines) == 0 {
+				lines = lyrics.FromSource(extra)
+			} else {
+				lines = lyrics.MergeTranslation(lines, extra)
 			}
 		}
 		p.post(func() {

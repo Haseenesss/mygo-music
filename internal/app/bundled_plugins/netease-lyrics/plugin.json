@@ -1,0 +1,12 @@
+{
+  "id": "netease-lyrics",
+  "name": "NetEase Lyrics",
+  "version": "0.1.0",
+  "playback": "none",
+  "main": "index.js",
+  "permissions": {
+    "network": [
+      "music.163.com"
+    ]
+  }
+}

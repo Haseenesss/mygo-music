@@ -307,6 +307,9 @@ const (
 	// PlaybackRemote sources play elsewhere, in their own app, and the app
 	// only tells them what to do.
 	PlaybackRemote Playback = "remote"
+	// PlaybackNone plugins don't play music of their own; they extend other
+	// sources, for instance by looking up lyrics.
+	PlaybackNone Playback = "none"
 )
 
 // A Setting is something a plugin asks the listener for, such as an API key.
@@ -415,6 +418,11 @@ type Prompter interface {
 // A source that keeps that itself, as a service does, needn't be one.
 type Recorder interface {
 	Played(track Track)
+}
+
+// A LyricsProvider looks up lyrics for a track from any source by its metadata.
+type LyricsProvider interface {
+	LyricsFor(track Track) (*Lyrics, error)
 }
 
 // Source is where music comes from. Everything but Info and Can may take a

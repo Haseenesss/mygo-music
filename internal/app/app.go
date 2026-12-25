@@ -437,6 +437,7 @@ func (a *app) makeSources() {
 	plugin.SetOpenURL(mygo.Shell.OpenExternal)
 	plugin.SetAppVersion(mygo.App.Version())
 	plugin.SetWebSignIn(a.webSignIn)
+	unpackBundledPlugins(pluginsDir())
 	a.plugins = plugin.Discover(pluginsDir(), userDataDir("plugin-data"))
 	a.headers = &headerPlugins{}
 	music.ImageHeaders = a.headers.image
@@ -461,12 +462,18 @@ func (a *app) makeSources() {
 	})
 }
 
+// isBrowsable reports whether a library is a music source shown in the source
+// switcher. Helper plugins with PlaybackNone extend other sources instead.
+func isBrowsable(lib *library) bool {
+	return lib.src.Info().Playback != music.PlaybackNone
+}
+
 // enabledChanged lists the plugins that are on. There's always one: with all of
 // them off in the settings, as by hand, it's the built-in one.
 func (a *app) enabledChanged() {
 	a.libs = nil
 	for _, lib := range a.allLibs {
-		if !slices.Contains(a.settings.DisabledPlugins, lib.id) {
+		if isBrowsable(lib) && !slices.Contains(a.settings.DisabledPlugins, lib.id) {
 			a.libs = append(a.libs, lib)
 		}
 	}
@@ -475,14 +482,31 @@ func (a *app) enabledChanged() {
 	}
 	if a.headers != nil {
 		var on []*plugin.Plugin
-		for _, lib := range a.libs {
-			if p := pluginOf(lib); p != nil {
-				on = append(on, p)
+		for _, lib := range a.allLibs {
+			if a.pluginEnabled(lib) {
+				if p := pluginOf(lib); p != nil {
+					on = append(on, p)
+				}
 			}
 		}
 		a.headers.set(on)
 	}
 	bump(a.libsRev)
+}
+
+// lyricsProviders returns enabled plugins that export lyricsFor, called on the
+// main thread when loading lyrics for a track.
+func (a *app) lyricsProviders() []music.LyricsProvider {
+	var out []music.LyricsProvider
+	for _, lib := range a.allLibs {
+		if !a.pluginEnabled(lib) || !lib.src.Can("lyricsFor") {
+			continue
+		}
+		if lp, ok := lib.src.(music.LyricsProvider); ok {
+			out = append(out, lp)
+		}
+	}
+	return out
 }
 
 // setPluginEnabled turns a plugin on or off. Off, it stops, its pages go, and if
@@ -491,7 +515,7 @@ func (a *app) enabledChanged() {
 func (a *app) setPluginEnabled(lib *library, on bool) {
 	disabled := slices.DeleteFunc(slices.Clone(a.settings.DisabledPlugins), func(id string) bool { return id == lib.id })
 	if !on {
-		if len(a.libs) == 1 && a.libs[0] == lib {
+		if isBrowsable(lib) && len(a.libs) == 1 && a.libs[0] == lib {
 			return
 		}
 		disabled = append(disabled, lib.id)
@@ -567,6 +591,7 @@ func Run() error {
 		a.pl.OnState = a.syncPlayer
 		a.pl.Quiet = func(fn func()) { mygo.RunOnMain(fn) }
 		a.pl.Source = a.sourceByID
+		a.pl.LyricsProviders = a.lyricsProviders
 		a.pl.Failed = a.sourceFailed
 		a.pl.Quality = func() string { return a.settings.Quality }
 		a.pl.Normalize = func() bool { return a.settings.Normalize }

@@ -282,6 +282,15 @@ func (p *Plugin) Lyrics(id string) (*music.Lyrics, error) {
 	return &l, nil
 }
 
+// LyricsFor looks up lyrics for a track from any source by its metadata.
+func (p *Plugin) LyricsFor(t music.Track) (*music.Lyrics, error) {
+	var l *music.Lyrics
+	if err := p.call("lyricsFor", t, &l); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
 func (p *Plugin) Stream(id, quality string) (*music.Stream, error) {
 	var s music.Stream
 	if err := p.call("stream", map[string]string{"id": id, "quality": quality}, &s); err != nil {
@@ -339,8 +348,9 @@ func (p *Plugin) RemoteUse(deviceID string) error {
 }
 
 var (
-	_ music.Source   = (*Plugin)(nil)
-	_ music.Recorder = (*Plugin)(nil)
+	_ music.Source         = (*Plugin)(nil)
+	_ music.Recorder       = (*Plugin)(nil)
+	_ music.LyricsProvider = (*Plugin)(nil)
 )
 
 // hasHeader reports whether headers has name, in any case.
