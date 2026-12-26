@@ -81,11 +81,13 @@ type library struct {
 	likedAt    time.Time // when the liked songs' first page was asked for
 	likedFresh bool      // it's being asked for anew
 
-	recent      []music.Track
-	home        *music.Browse // the source's own Home
-	homeErr     string
-	homeLoading bool
-	homeAt      time.Time // when what the home page shows was asked for
+	recent       []music.Track
+	home         *music.Browse // the source's own Home
+	homeErr      string
+	homeLoading  bool
+	homeAt       time.Time // when what the home page shows was asked for
+	homeStale    bool      // new playback occurred since Home last loaded
+	lastTrackKey string    // last playing track seen for homeStale tracking
 
 	playlists map[string]*music.Playlist
 	loadingPl map[string]bool

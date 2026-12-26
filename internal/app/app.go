@@ -603,8 +603,19 @@ func Run() error {
 		a.pl.Changed = func() {
 			a.keepSession()
 			a.syncCaptions()
+			cur := a.pl.Current()
+			playing := a.pl.Playing()
 			if a.playHistory != nil {
-				a.playHistory.Sync(a.pl.Current(), a.pl.Playing())
+				a.playHistory.Sync(cur, playing)
+			}
+			if cur != nil && playing {
+				if lib := a.libOf(cur.Source); lib != nil {
+					key := cur.Source + "\x00" + cur.ID
+					if key != lib.lastTrackKey {
+						lib.lastTrackKey = key
+						lib.homeStale = true
+					}
+				}
 			}
 		}
 		a.pl.OnEnded = func(t music.Track) {

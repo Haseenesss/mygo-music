@@ -358,6 +358,24 @@ func TestHomeFreshens(t *testing.T) {
 	wait(t, asked, "Home")
 }
 
+// Home refreshes sooner than homeFresh once a new track has played, after the
+// short homePlayFresh cooldown.
+func TestHomeFreshensAfterPlayback(t *testing.T) {
+	asked := make(chan struct{}, 4)
+	a := newTestApp()
+	fake(a).home = func() (*music.Browse, error) { asked <- struct{}{}; return nil, nil }
+
+	a.homeStale = true
+	a.homeAt = time.Now().Add(-homePlayFresh / 2)
+	a.freshenHome()
+	if a.homeLoading {
+		t.Fatal("loaded Home anew before homePlayFresh cooldown")
+	}
+	a.homeAt = time.Now().Add(-2 * homePlayFresh)
+	a.freshenHome()
+	wait(t, asked, "Home after playback")
+}
+
 // A plugin's Home stays as it was while it loads anew, and a browse page shown
 // loads anew when its source says what it lists changed.
 func TestLibraryChangedReloadsWhatShows(t *testing.T) {

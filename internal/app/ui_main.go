@@ -623,8 +623,12 @@ func (a *app) remedy() {
 // Loading what the pages show.
 
 // homeFresh is how long what Home shows stays good. A plugin's picks may change
-// by the hour; the app may stay open overnight.
-const homeFresh = time.Hour
+// by the hour; the app may stay open overnight. homePlayFresh is the shorter
+// cooldown after a new track plays so returning to Home picks up updated recs.
+const (
+	homeFresh     = time.Hour
+	homePlayFresh = 30 * time.Second
+)
 
 // loadHome loads what the Home of a source shows: its own page if it makes one
 // up, else what it played lately, the playlists being the sidebar's.
@@ -649,6 +653,7 @@ func (a *app) loadHome(lib *library) {
 			lib.homeLoading = false
 			lib.home, lib.recent = home, recent
 			lib.homeAt = at
+			lib.homeStale = false
 			switch {
 			case homeErr != nil:
 				lib.homeErr = a.problem(lib, homeErr, T("Couldn't load this page"))
@@ -660,10 +665,15 @@ func (a *app) loadHome(lib *library) {
 	}()
 }
 
-// freshenHome loads the home page again a while after it last did.
+// freshenHome loads the home page again a while after it last did, or sooner
+// when the listener has played a new track since Home was loaded.
 func (a *app) freshenHome() {
 	lib := a.library
-	if !lib.homeLoading && !lib.homeAt.IsZero() && time.Since(lib.homeAt) > homeFresh {
+	if lib.homeLoading || lib.homeAt.IsZero() {
+		return
+	}
+	age := time.Since(lib.homeAt)
+	if age > homeFresh || (lib.homeStale && age > homePlayFresh) {
 		a.loadHome(lib)
 	}
 }

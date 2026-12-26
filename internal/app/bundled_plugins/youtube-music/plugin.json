@@ -8,6 +8,7 @@
   "permissions": {
     "network": [
       "music.youtube.com",
+      "www.youtube.com",
       "s.youtube.com",
       "manifest.googlevideo.com",
       "api.betterlyrics.org"

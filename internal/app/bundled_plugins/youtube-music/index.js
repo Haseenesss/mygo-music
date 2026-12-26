@@ -88,6 +88,16 @@ const remix = {
   },
 };
 
+// Standard YouTube web client: used for player playbackTracking where WEB_REMIX
+// now returns UNPLAYABLE without a live browser session.
+const webSite = "https://www.youtube.com";
+const web = {
+  origin: webSite,
+  get client() {
+    return { clientName: "WEB", clientVersion: "2.20250101.00.00", hl: host.language() === "zh-CN" ? "zh-CN" : "en" };
+  },
+};
+
 // Its Android app, which is told when each line of the lyrics is sung, where
 // the website only gets the words.
 const android = {
@@ -128,14 +138,15 @@ const visionOS = (visitor) => ({
 async function call(endpoint, body, as = remix, again = false) {
   const session = as.session;
   const gen = sessionGen;
-  const res = await fetch(`${site}/youtubei/v1/${endpoint}?prettyPrint=false`, {
+  const origin = as.origin || site;
+  const res = await fetch(`${origin}/youtubei/v1/${endpoint}?prettyPrint=false`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "user-agent": webUA,
-      origin: site,
-      "x-origin": site,
-      ...(as.anonymous ? {} : authHeaders(site, session ?? cookie())),
+      origin,
+      "x-origin": origin,
+      ...(as.anonymous ? {} : authHeaders(origin, session ?? cookie())),
       ...as.headers,
     },
     body: JSON.stringify({ context: { client: as.client }, ...body }),
@@ -907,16 +918,130 @@ function endSession() {
 
 // Pages.
 
+// Shelves whose purpose is explicitly revisiting songs the listener already knows.
+const revisitShelf = /listen again|forgotten favorites|from your library|replay|再听一遍|老歌重温|重温|最近播放|资料库/i;
+
+function recentPlayedIds() {
+  const saved = host.storage.get("recentPlayed");
+  const list = Array.isArray(saved) ? saved.filter((x) => typeof x === "string" && x) : [];
+  const last = host.storage.get("lastPlayed");
+  if (typeof last === "string" && last && !list.includes(last)) {
+    list.unshift(last);
+  }
+  return list;
+}
+
+function recordLocalPlayed(id) {
+  if (!id) return;
+  host.storage.set("lastPlayed", id);
+  const next = [id, ...recentPlayedIds().filter((x) => x !== id)].slice(0, 30);
+  host.storage.set("recentPlayed", next);
+}
+
+// Fetch similar tracks from YouTube Music's automix endpoint for up to a few
+// seed video IDs, excluding already-heard or duplicate tracks.
+async function similarTracks(seeds, exclude, limit = 12) {
+  const seen = new Set(exclude);
+  const picked = [];
+  for (const seed of seeds) {
+    if (!seed || picked.length >= limit) break;
+    seen.add(seed);
+    try {
+      const answer = await call("next", {
+        videoId: seed,
+        playlistId: `RDAMVM${seed}`,
+        isAudioOnly: true,
+        enablePersistentPlaylistPanel: true,
+        tunerSettingValue: "AUTOMIX_SETTING_NORMAL",
+      });
+      const candidates = findAll(answer, "playlistPanelVideoRenderer").map(panelTrack);
+      for (const tr of candidates) {
+        if (!tr.id || seen.has(tr.id)) continue;
+        seen.add(tr.id);
+        picked.push(tr);
+        if (picked.length >= limit) break;
+      }
+    } catch (e) {
+      console.warn(`similarTracks(${seed}): ${e.message}`);
+    }
+  }
+  return picked.length ? await withDurations(picked) : [];
+}
+
 export async function home() {
   const answer = await browseId("FEmusic_home");
-  const sections = await sectionsOf(answer);
+  const rawSections = await sectionsOf(answer);
   // It comes in a few pages. Two more make a page that's worth scrolling.
   let token = nextToken(findOne(answer, "sectionListRenderer"));
   for (let i = 0; token && i < 2; i++) {
     const more = await call("browse", { continuation: token });
-    sections.push(...(await sectionsOf(more)));
+    rawSections.push(...(await sectionsOf(more)));
     token = nextToken(findOne(more, "sectionListContinuation"));
   }
+
+  const recentIds = recentPlayedIds();
+  const recentSet = new Set(recentIds);
+
+  // Build a fresh "similar to what you've been listening to" shelf from the
+  // user's most recent in-app plays, excluding tracks they just heard.
+  let similarSection = null;
+  if (recentIds.length > 0) {
+    const similar = await similarTracks(recentIds.slice(0, 3), recentSet, 12);
+    if (similar.length > 0) {
+      similarSection = {
+        title: t("Similar to what you've been listening to"),
+        more: "",
+        tracks: similar,
+        albums: [],
+        artists: [],
+        playlists: [],
+      };
+    }
+  }
+
+  // Deduplicate tracks across recommendation shelves so the same songs don't
+  // dominate multiple sections, while keeping explicit revisit shelves intact.
+  const seenTracks = new Set(similarSection ? similarSection.tracks.map((tr) => tr.id) : []);
+  const sections = [];
+  for (const sec of rawSections) {
+    if (!sec.tracks.length) {
+      sections.push(sec);
+      continue;
+    }
+    const isRevisit = revisitShelf.test(sec.title || "");
+    if (isRevisit) {
+      for (const tr of sec.tracks) seenTracks.add(tr.id);
+      sections.push(sec);
+      continue;
+    }
+    // Prefer fresh tracks not yet shown in earlier shelves and not recently played.
+    const fresh = [];
+    const fallback = [];
+    const localSeen = new Set();
+    for (const tr of sec.tracks) {
+      if (!tr.id || localSeen.has(tr.id)) continue;
+      localSeen.add(tr.id);
+      if (seenTracks.has(tr.id)) continue;
+      if (recentSet.has(tr.id)) {
+        fallback.push(tr);
+      } else {
+        fresh.push(tr);
+      }
+    }
+    const chosen = fresh.length >= 3 ? fresh : fresh.concat(fallback);
+    if (!chosen.length && !sec.albums.length && !sec.artists.length && !sec.playlists.length) {
+      continue;
+    }
+    for (const tr of chosen) seenTracks.add(tr.id);
+    sections.push({ ...sec, tracks: chosen });
+  }
+
+  if (similarSection) {
+    // Place right after the leading revisit shelf if one exists, otherwise first.
+    const insertAt = sections.length > 0 && revisitShelf.test(sections[0].title || "") ? 1 : 0;
+    sections.splice(insertAt, 0, similarSection);
+  }
+
   return { title: t("Home"), sections };
 }
 
@@ -1121,7 +1246,7 @@ export function stations() {
 // What's played also goes in your history on YouTube Music, which its
 // recommendations are made from, as its own player would put it there.
 export async function played({ id }) {
-  host.storage.set("lastPlayed", id);
+  recordLocalPlayed(id);
   if (!cookie()) return;
   try {
     await report(id);
@@ -1130,22 +1255,55 @@ export async function played({ id }) {
   }
 }
 
-async function report(id) {
-  const r = await call("player", { videoId: id, playbackContext: { contentPlaybackContext: {} } });
-  const base = r.playbackTracking?.videostatsPlaybackUrl?.baseUrl;
-  if (!base) throw new Error(t("YouTube gave no address to report it to"));
-  const url = new URL(base);
+function trackingUrl(raw) {
+  if (!raw) return null;
+  const url = new URL(raw);
   // The session goes with it, so it goes to YouTube alone.
   if (url.protocol !== "https:" || !/(^|\.)youtube\.com$/.test(url.hostname)) {
     throw new Error(`not sending your session to ${url.hostname}`);
   }
-  url.searchParams.set("ver", "2");
-  url.searchParams.set("c", "WEB_REMIX");
-  url.searchParams.set("cpn", playbackNonce());
-  const res = await fetch(url.href, {
-    headers: { "user-agent": webUA, referer: `${site}/`, ...authHeaders(url.origin) },
+  return url;
+}
+
+async function report(id) {
+  const body = { videoId: id, playbackContext: { contentPlaybackContext: { signatureTimestamp: 20073 } } };
+  // WEB returns playbackTracking reliably; WEB_REMIX often responds UNPLAYABLE
+  // without a live browser session, so keep it only as a fallback.
+  let r = await call("player", body, web);
+  if (!r.playbackTracking?.videostatsPlaybackUrl?.baseUrl) {
+    r = await call("player", body, remix);
+  }
+  const pbUrl = trackingUrl(r.playbackTracking?.videostatsPlaybackUrl?.baseUrl);
+  if (!pbUrl) throw new Error(t("YouTube gave no address to report it to"));
+  const cpn = playbackNonce();
+  pbUrl.searchParams.set("ver", "2");
+  pbUrl.searchParams.set("c", "WEB_REMIX");
+  pbUrl.searchParams.set("cpn", cpn);
+  const res = await fetch(pbUrl.href, {
+    headers: { "user-agent": webUA, referer: `${site}/`, ...authHeaders(pbUrl.origin) },
   });
   if (!res.ok) throw new Error(`${res.status}`);
+
+  // Also send a watchtime ping so YouTube Music reliably records the track in
+  // FEmusic_history and uses it for recommendations.
+  const wtRaw = r.playbackTracking?.videostatsWatchtimeUrl?.baseUrl;
+  if (wtRaw) {
+    try {
+      const wtUrl = trackingUrl(wtRaw);
+      wtUrl.searchParams.set("ver", "2");
+      wtUrl.searchParams.set("c", "WEB_REMIX");
+      wtUrl.searchParams.set("cpn", cpn);
+      wtUrl.searchParams.set("st", "0");
+      wtUrl.searchParams.set("et", "30");
+      wtUrl.searchParams.set("cmt", "30");
+      wtUrl.searchParams.set("state", "playing");
+      await fetch(wtUrl.href, {
+        headers: { "user-agent": webUA, referer: `${site}/`, ...authHeaders(wtUrl.origin) },
+      });
+    } catch (e) {
+      console.warn(`reporting watchtime for ${id}: ${e.message}`);
+    }
+  }
 }
 
 // The 16 characters a player sends to tell one playback from another.
@@ -1162,18 +1320,71 @@ function panelTrack(v) {
   return trackFrom(v.videoId, textOf(v.title), credits, imageOf(v.thumbnail));
 }
 
+// Session-scoped dedupe and drift state for Radio so consecutive refills keep
+// exploring similar music instead of repeating the same tracks.
+const stationSeen = [];
+const stationSeenSet = new Set();
+let stationLastInputSeed = "";
+let stationDriftSeed = "";
+
+function markStationSeen(ids) {
+  for (const id of ids) {
+    if (!id || stationSeenSet.has(id)) continue;
+    stationSeen.push(id);
+    stationSeenSet.add(id);
+  }
+  while (stationSeen.length > 200) {
+    stationSeenSet.delete(stationSeen.shift());
+  }
+}
+
 // Each batch starts from what's playing by then, so a radio drifts as a radio
 // does. With nothing played yet, the first song of Home will do. Nothing to go
 // on is an empty batch, which the app asks again for: Home isn't the same each time.
 export async function stationNext() {
-  let seed = host.storage.get("lastPlayed");
+  const lastPlayed = host.storage.get("lastPlayed") || "";
+  let seed = "";
+  if (lastPlayed && lastPlayed !== stationLastInputSeed) {
+    seed = lastPlayed;
+    stationLastInputSeed = lastPlayed;
+  } else if (stationDriftSeed) {
+    seed = stationDriftSeed;
+  } else {
+    seed = lastPlayed;
+  }
   if (!seed) {
     const { sections } = await home();
     seed = sections.flatMap((s) => s.tracks)[0]?.id;
     if (!seed) return [];
   }
-  const answer = await call("next", { videoId: seed, playlistId: `RDAMVM${seed}`, isAudioOnly: true, enablePersistentPlaylistPanel: true, tunerSettingValue: "AUTOMIX_SETTING_NORMAL" });
-  return findAll(answer, "playlistPanelVideoRenderer").filter((v) => v.videoId !== seed).map(panelTrack);
+  const answer = await call("next", {
+    videoId: seed,
+    playlistId: `RDAMVM${seed}`,
+    isAudioOnly: true,
+    enablePersistentPlaylistPanel: true,
+    tunerSettingValue: "AUTOMIX_SETTING_NORMAL",
+  });
+  const recentSet = new Set(recentPlayedIds());
+  const raw = findAll(answer, "playlistPanelVideoRenderer").map(panelTrack);
+  const fresh = [];
+  const fallback = [];
+  const batchSeen = new Set([seed]);
+  for (const tr of raw) {
+    if (!tr.id || batchSeen.has(tr.id)) continue;
+    batchSeen.add(tr.id);
+    if (!stationSeenSet.has(tr.id) && !recentSet.has(tr.id)) {
+      fresh.push(tr);
+    } else if (!stationSeenSet.has(tr.id)) {
+      fallback.push(tr);
+    }
+  }
+  const picked = fresh.length >= 5 ? fresh : fresh.concat(fallback);
+  const out = picked.length ? picked : raw.filter((tr) => tr.id && tr.id !== seed);
+  markStationSeen([seed, ...out.map((tr) => tr.id)]);
+  if (out.length > 0) {
+    stationDriftSeed = out[Math.min(out.length - 1, 7)].id;
+  }
+  return out;
 }
 
 // Lyrics, which the app only shows when they're timed. Better Lyrics times each
