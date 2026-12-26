@@ -533,20 +533,17 @@ function httpsHandler(plist) {
 }
 
 // Which browser to sign in with, as yt-dlp takes it, such as "chrome" or
-// "chrome:Profile 1", or "app" for a window of the app. On Windows, the default
-// browser isn't looked up, and newer Chromes there keep their cookies from
-// yt-dlp anyway, so it's the app's window unless a browser is named.
+// "chrome:Profile 1", or "app" for a window of the app. Defaults to the app's
+// own window so sessions stay independent of system browsers and don't need
+// macOS Full Disk Access or suffer browser cookie rotation.
 async function signInBrowser() {
   const asked = (host.setting("browser") || "").trim();
-  if (asked.toLowerCase() === "app" || (!asked && host.platform === "windows")) return "app";
-  if (asked) {
-    const name = asked.split(/[:+]/)[0].toLowerCase();
-    if (!browserNames[name]) {
-      throw fail("setup", t("Unknown browser in the settings: use chrome, safari, firefox, edge, brave, chromium, opera, vivaldi, whale or app"));
-    }
-    return name + asked.slice(name.length);
+  if (!asked || asked.toLowerCase() === "app") return "app";
+  const name = asked.split(/[:+]/)[0].toLowerCase();
+  if (!browserNames[name]) {
+    throw fail("setup", t("Unknown browser in the settings: use chrome, safari, firefox, edge, brave, chromium, opera, vivaldi, whale or app"));
   }
-  return (await defaultBrowser()) || "";
+  return name + asked.slice(name.length);
 }
 
 const browserName = (spec) => browserNames[spec.split(/[:+]/)[0]] || spec;
