@@ -636,6 +636,7 @@ func (a *app) loadHome(lib *library) {
 	lib.homeLoading, lib.homeErr = true, ""
 	bump(lib.homeRev)
 	at := time.Now()
+	key := lib.lastTrackKey
 	go func() {
 		var home *music.Browse
 		var recent []music.Track
@@ -651,9 +652,16 @@ func (a *app) loadHome(lib *library) {
 		}
 		a.post(func() {
 			lib.homeLoading = false
-			lib.home, lib.recent = home, recent
-			lib.homeAt = at
-			lib.homeStale = false
+			// A load that failed keeps what Home showed: a refresh gone wrong
+			// shouldn't take the page away.
+			if homeErr == nil && recentErr == nil {
+				lib.home, lib.recent = home, recent
+				lib.homeAt = at
+			}
+			// Playback that happened while this was loading keeps it stale.
+			if lib.lastTrackKey == key {
+				lib.homeStale = false
+			}
 			switch {
 			case homeErr != nil:
 				lib.homeErr = a.problem(lib, homeErr, T("Couldn't load this page"))
@@ -670,6 +678,10 @@ func (a *app) loadHome(lib *library) {
 func (a *app) freshenHome() {
 	lib := a.library
 	if lib.homeLoading || lib.homeAt.IsZero() {
+		return
+	}
+	// What refreshes is Home seen on Home: away from it, the next look refreshes it.
+	if r := a.route.Get(); r.page != pageHome {
 		return
 	}
 	age := time.Since(lib.homeAt)

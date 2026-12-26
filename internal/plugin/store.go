@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -54,7 +55,8 @@ const listedPages = 3
 func Listed() ([]Listing, error) {
 	listed, err := officialListed()
 	if err != nil {
-		return nil, err
+		// The community's plugins still show when the app's own can't be had.
+		log.Printf("plugin store: official plugins: %v", err)
 	}
 	seen := map[string]bool{}
 	for _, l := range listed {
@@ -102,7 +104,10 @@ func officialListed() ([]Listing, error) {
 			var file struct{}
 			status, err := githubGet("/repos/"+it.Name+"/contents/plugin.json", &file)
 			if err != nil {
-				return nil, err
+				// One repository that can't be checked doesn't hide the others:
+				// a rate limit here is GitHub's word, not the list's.
+				log.Printf("plugin store: %s: %v", it.Name, err)
+				continue
 			}
 			if status != http.StatusOK {
 				continue

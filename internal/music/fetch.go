@@ -24,6 +24,11 @@ var fetchClient = &http.Client{Timeout: 30 * time.Second}
 // maxFetch is the most a cover may take.
 const maxFetch = 64 << 20
 
+// preallocAtMost is how big a body may say it is and still be given a buffer
+// of that size up front: larger ones grow as they're read, so a server that
+// claims to send more than it does can't have the app hold all of that at once.
+const preallocAtMost = 4 << 20
+
 // ImageHeaders, when set, answers the headers to fetch the picture at u with,
 // such as the cookie of a source that keeps its covers behind its session.
 // It may answer nil.
@@ -83,7 +88,7 @@ func Fetch(u string) ([]byte, error) {
 // of a few MB leaves twice as much again behind for the GC.
 func readBody(res *http.Response) ([]byte, error) {
 	body := io.LimitReader(res.Body, maxFetch)
-	if n := res.ContentLength; n <= 0 || n > maxFetch {
+	if n := res.ContentLength; n <= 0 || n > maxFetch || n > preallocAtMost {
 		return io.ReadAll(body)
 	}
 	b := make([]byte, res.ContentLength)

@@ -35,18 +35,18 @@ var agentCalls map[string]func(c *agentCall, args json.RawMessage) (any, error)
 
 func init() {
 	agentCalls = map[string]func(c *agentCall, args json.RawMessage) (any, error){
-		"get_now_playing":  (*agentCall).getNowPlaying,
-		"control_playback": (*agentCall).controlPlayback,
-		"search":           (*agentCall).search,
-		"play":             (*agentCall).play,
-		"get_queue":        (*agentCall).getQueue,
-		"edit_queue":       (*agentCall).editQueue,
-		"get_lyrics":       (*agentCall).getLyrics,
-		"like":             (*agentCall).like,
-		"get_library":      (*agentCall).getLibrary,
-		"get_details":      (*agentCall).getDetails,
-		"create_playlist":  (*agentCall).createPlaylist,
-		"edit_playlist":    (*agentCall).editPlaylist,
+		"get_now_playing":     (*agentCall).getNowPlaying,
+		"control_playback":    (*agentCall).controlPlayback,
+		"search":              (*agentCall).search,
+		"play":                (*agentCall).play,
+		"get_queue":           (*agentCall).getQueue,
+		"edit_queue":          (*agentCall).editQueue,
+		"get_lyrics":          (*agentCall).getLyrics,
+		"like":                (*agentCall).like,
+		"get_library":         (*agentCall).getLibrary,
+		"get_details":         (*agentCall).getDetails,
+		"create_playlist":     (*agentCall).createPlaylist,
+		"edit_playlist":       (*agentCall).editPlaylist,
 		"list_sources":        (*agentCall).listSources,
 		"get_play_history":    (*agentCall).getPlayHistory,
 		"get_listening_stats": (*agentCall).getListeningStats,
@@ -1305,15 +1305,35 @@ func (c *agentCall) getLyrics(args json.RawMessage) (any, error) {
 		}
 	})
 	if !loaded {
-		if !lib.can("lyrics") {
+		if lib.can("lyrics") {
+			l, err := ask(c, lib, func() (*music.Lyrics, error) { return lib.src.Lyrics(tr.ID) })
+			if err != nil {
+				return nil, err
+			}
+			if l != nil {
+				lines = lyrics.FromSource(l)
+			}
+		}
+		// The standalone lyrics providers fill in what the source has not, as
+		// they do for the track that's playing.
+		var providers []music.LyricsProvider
+		c.main(func() { providers = c.a.lyricsProviders() })
+		for _, lp := range providers {
+			if len(lines) > 0 && lyrics.HasTranslation(lines) {
+				break
+			}
+			extra, err := ask(c, lib, func() (*music.Lyrics, error) { return lp.LyricsFor(tr) })
+			if err != nil || extra == nil {
+				continue
+			}
+			if len(lines) == 0 {
+				lines = lyrics.FromSource(extra)
+			} else {
+				lines = lyrics.MergeTranslation(lines, extra)
+			}
+		}
+		if len(lines) == 0 && !lib.can("lyrics") && len(providers) == 0 {
 			return fmt.Sprintf("%s has no lyrics for songs.", lib.name()), nil
-		}
-		l, err := ask(c, lib, func() (*music.Lyrics, error) { return lib.src.Lyrics(tr.ID) })
-		if err != nil {
-			return nil, err
-		}
-		if l != nil {
-			lines = lyrics.FromSource(l)
 		}
 	}
 	title := fmt.Sprintf("%q", tr.Name)
