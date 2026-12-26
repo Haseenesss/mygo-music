@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"mygo-music/internal/history"
 	"mygo-music/internal/lyrics"
 	"mygo-music/internal/mcp"
 	"mygo-music/internal/music"
@@ -518,5 +519,53 @@ func TestAgentLibraryPages(t *testing.T) {
 	refs, more = read(`{"section":"liked","limit":2,"offset":1}`)
 	if !slices.Equal(refs, []string{"track:fake:2", "track:fake:3"}) || more {
 		t.Errorf("paged source: %v, more %v", refs, more)
+	}
+}
+
+// Coding agents can query recorded play history and aggregated listening stats over MCP.
+func TestAgentPlayHistoryAndStats(t *testing.T) {
+	a, ch := agentTestApp(t)
+	a.playHistory = history.New(t.TempDir())
+	jst := time.FixedZone("JST", 9*3600)
+	if err := a.playHistory.Append(history.Entry{
+		PlayedAt:   time.Date(2026, 12, 26, 10, 0, 0, 0, jst),
+		FinishedAt: time.Date(2026, 12, 26, 10, 4, 0, 0, jst),
+		Source:     "youtube-music",
+		TrackID:    "v1",
+		Name:       "Haruhikage",
+		Artists:    []string{"MyGO!!!!!"},
+		DurationMs: 240000,
+		ListenedMs: 240000,
+		Completed:  true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	out, isErr := agentTool(t, a, ch, "get_play_history", `{"from":"2026-12-01","to":"2026-12-31","query":"haruhikage"}`)
+	if isErr {
+		t.Fatalf("get_play_history error: %s", out)
+	}
+	var hist struct {
+		Total    int             `json:"total"`
+		DataPath string          `json:"dataPath"`
+		Entries  []history.Entry `json:"entries"`
+	}
+	if err := json.Unmarshal([]byte(out), &hist); err != nil {
+		t.Fatalf("unmarshal history: %v (%s)", err, out)
+	}
+	if hist.Total != 1 || len(hist.Entries) != 1 || hist.Entries[0].Name != "Haruhikage" || hist.DataPath == "" {
+		t.Fatalf("unexpected history response: %+v", hist)
+	}
+
+	out, isErr = agentTool(t, a, ch, "get_listening_stats", `{"from":"2026-12-01","to":"2026-12-31","top":5}`)
+	if isErr {
+		t.Fatalf("get_listening_stats error: %s", out)
+	}
+	var st history.Stats
+	if err := json.Unmarshal([]byte(out), &st); err != nil {
+		t.Fatalf("unmarshal stats: %v (%s)", err, out)
+	}
+	if st.TotalPlays != 1 || st.TotalListenedMs != 240000 || len(st.TopTracks) != 1 || st.TopTracks[0].Name != "Haruhikage" {
+		t.Fatalf("unexpected stats response: %+v", st)
 	}
 }

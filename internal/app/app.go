@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"mygo-music/internal/history"
 	"mygo-music/internal/i18n"
 	"mygo-music/internal/local"
 	"mygo-music/internal/lyrics"
@@ -182,9 +183,10 @@ type app struct {
 	notch *notch
 	tray  *mygo.Tray // the icon in the menu bar or notification area, while it shows
 	art   *artCache
-	pl    *player.Player
-	ps    playerState
-	pal   palette
+	pl          *player.Player
+	ps          playerState
+	playHistory *history.Store
+	pal         palette
 
 	// libs are the sources, the built-in one first, and what the app has of
 	// each. The active one's is embedded: a.mine is what the active source
@@ -596,10 +598,19 @@ func Run() error {
 		a.pl.Quality = func() string { return a.settings.Quality }
 		a.pl.Normalize = func() bool { return a.settings.Normalize }
 		a.pl.PrevRestarts = func() bool { return a.settings.PrevRestarts }
+		a.playHistory = history.New(userDataDir("history"))
 		a.pl.Cache = newSongCache(a.settings.CacheMB)
 		a.pl.Changed = func() {
 			a.keepSession()
 			a.syncCaptions()
+			if a.playHistory != nil {
+				a.playHistory.Sync(a.pl.Current(), a.pl.Playing())
+			}
+		}
+		a.pl.OnEnded = func(t music.Track) {
+			if a.playHistory != nil {
+				a.playHistory.MarkEnded(t)
+			}
 		}
 		a.volume.Set(a.settings.Volume)
 		a.pl.SetVolume(a.settings.Volume)
@@ -668,6 +679,9 @@ func Run() error {
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		a.quitting = true
+		if a.playHistory != nil {
+			a.playHistory.Close()
+		}
 		a.settings.Volume = a.volume.Peek()
 		a.settings.save()
 		a.saveSession()

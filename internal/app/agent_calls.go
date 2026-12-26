@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"mygo-music/internal/history"
 	"mygo-music/internal/lyrics"
 	"mygo-music/internal/mcp"
 	"mygo-music/internal/music"
@@ -46,8 +47,10 @@ func init() {
 		"get_details":      (*agentCall).getDetails,
 		"create_playlist":  (*agentCall).createPlaylist,
 		"edit_playlist":    (*agentCall).editPlaylist,
-		"list_sources":     (*agentCall).listSources,
-		"show_app":         (*agentCall).showApp,
+		"list_sources":        (*agentCall).listSources,
+		"get_play_history":    (*agentCall).getPlayHistory,
+		"get_listening_stats": (*agentCall).getListeningStats,
+		"show_app":            (*agentCall).showApp,
 	}
 }
 
@@ -1943,4 +1946,112 @@ func (c *agentCall) showApp(args json.RawMessage) (any, error) {
 		return nil, err
 	}
 	return "MyGo Music is in front.", nil
+}
+
+// parseHistoryTime parses either YYYY-MM-DD (local timezone) or RFC3339.
+// When endOfDay is true, a bare YYYY-MM-DD advances to the next midnight so the
+// whole date is included in an exclusive upper bound.
+func parseHistoryTime(raw string, endOfDay bool) (time.Time, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return time.Time{}, nil
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t, nil
+	}
+	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
+		if endOfDay {
+			return t.AddDate(0, 0, 1), nil
+		}
+		return t, nil
+	}
+	return time.Time{}, fmt.Errorf("invalid time %q: use YYYY-MM-DD or RFC3339", raw)
+}
+
+// get_play_history
+
+func (c *agentCall) getPlayHistory(args json.RawMessage) (any, error) {
+	var p struct {
+		From          string `json:"from"`
+		To            string `json:"to"`
+		Source        string `json:"source"`
+		Query         string `json:"query"`
+		CompletedOnly bool   `json:"completed_only"`
+		Offset        int    `json:"offset"`
+		Limit         int    `json:"limit"`
+	}
+	if err := decode(args, &p); err != nil {
+		return nil, err
+	}
+	from, err := parseHistoryTime(p.From, false)
+	if err != nil {
+		return nil, err
+	}
+	to, err := parseHistoryTime(p.To, true)
+	if err != nil {
+		return nil, err
+	}
+	var store *history.Store
+	if err := c.main(func() { store = c.a.playHistory }); err != nil {
+		return nil, err
+	}
+	if store == nil {
+		return map[string]any{"total": 0, "entries": []history.Entry{}}, nil
+	}
+	entries, total, err := store.Query(history.QueryOptions{
+		From:          from,
+		To:            to,
+		Source:        p.Source,
+		Query:         p.Query,
+		CompletedOnly: p.CompletedOnly,
+		Offset:        p.Offset,
+		Limit:         p.Limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if entries == nil {
+		entries = []history.Entry{}
+	}
+	return map[string]any{
+		"total":    total,
+		"offset":   max(p.Offset, 0),
+		"entries":  entries,
+		"dataPath": store.Path(),
+	}, nil
+}
+
+// get_listening_stats
+
+func (c *agentCall) getListeningStats(args json.RawMessage) (any, error) {
+	var p struct {
+		From   string `json:"from"`
+		To     string `json:"to"`
+		Source string `json:"source"`
+		Top    int    `json:"top"`
+	}
+	if err := decode(args, &p); err != nil {
+		return nil, err
+	}
+	from, err := parseHistoryTime(p.From, false)
+	if err != nil {
+		return nil, err
+	}
+	to, err := parseHistoryTime(p.To, true)
+	if err != nil {
+		return nil, err
+	}
+	var store *history.Store
+	if err := c.main(func() { store = c.a.playHistory }); err != nil {
+		return nil, err
+	}
+	if store == nil {
+		return &history.Stats{}, nil
+	}
+	return store.Stats(history.StatsOptions{
+		From:   from,
+		To:     to,
+		Source: p.Source,
+		Top:    p.Top,
+	})
 }

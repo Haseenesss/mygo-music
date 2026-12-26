@@ -51,6 +51,9 @@ type Player struct {
 	// Changed, if set, hears that what plays, where it is or whether it
 	// plays changed.
 	Changed func()
+	// OnEnded, if set, hears that the current track reached its natural end
+	// (including each loop of RepeatOne), before the next track starts.
+	OnEnded func(music.Track)
 
 	// OnState, if set, hears any change to the player's observable state,
 	// including queue, lyrics, shuffle, repeat, radio and pending seeks.
@@ -186,10 +189,13 @@ func (p *Player) announce(t *music.Track, artwork []byte) {
 }
 
 func (p *Player) ended() {
+	if p.track != nil && p.OnEnded != nil {
+		p.OnEnded(*p.track)
+	}
 	if p.repeat == RepeatOne {
 		p.out.Seek(0)
 		p.out.Play()
-		p.stateChanged()
+		p.sync()
 		return
 	}
 	if p.at+1 >= len(p.order) && p.feed != nil {

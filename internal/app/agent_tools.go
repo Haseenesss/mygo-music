@@ -108,6 +108,25 @@ var agentToolDefs = []mcp.Tool{
 	tool("list_sources", "List Sources", readOnly,
 		`The sources music comes from, the user's local files and plugins: which is open in the app, who's signed in, and what each can do.`,
 		`{"type":"object","properties":{}}`),
+	tool("get_play_history", "Get Play History", readOnly,
+		`Local playback history recorded across all music sources (newest first), with start/end times, active listened duration, and completion flag. Also returns the JSONL file path.`,
+		`{"type":"object","properties":{
+			"from":{"type":"string","description":"Start date/time inclusive, e.g. 2026-01-01 or RFC3339"},
+			"to":{"type":"string","description":"End date/time (YYYY-MM-DD is inclusive of that whole day; RFC3339 is exclusive)"},
+			"source":{"type":"string","description":"Filter by source id, e.g. youtube-music or local"},
+			"query":{"type":"string","description":"Case-insensitive filter matching track name, artist, or album"},
+			"completed_only":{"type":"boolean","description":"Only return plays that finished (>=80% or natural end)"},
+			"offset":{"type":"integer","minimum":0,"default":0},
+			"limit":{"type":"integer","minimum":1,"maximum":500,"default":50}
+		}}`),
+	tool("get_listening_stats", "Get Listening Stats", readOnly,
+		`Aggregated listening statistics from local playback history: total plays, total listened time, unique tracks/artists, top tracks, top artists, hourly/monthly/source breakdowns, and the JSONL data path.`,
+		`{"type":"object","properties":{
+			"from":{"type":"string","description":"Start date/time inclusive, e.g. 2026-01-01 or RFC3339"},
+			"to":{"type":"string","description":"End date/time (YYYY-MM-DD is inclusive of that whole day; RFC3339 is exclusive)"},
+			"source":{"type":"string","description":"Filter by source id"},
+			"top":{"type":"integer","minimum":1,"maximum":50,"default":10,"description":"How many top tracks and artists to return"}
+		}}`),
 	tool("show_app", "Show MyGo Music", idempotentChange,
 		`Bring MyGo Music's window to the front, opening Now Playing on its lyrics or queue if asked.`,
 		`{"type":"object","properties":{
