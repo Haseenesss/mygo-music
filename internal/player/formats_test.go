@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"math"
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -103,7 +104,14 @@ func TestFragmentedAAC(t *testing.T) {
 	if db := snr(got[prime*2:], whole); db < 20 {
 		t.Errorf("%.1f dB from the whole file", db)
 	}
-	seekLands(t, b, got, 0.05, 0, 1, 4096, 50000, 123457)
+	// Windows decodes AAC through Media Foundation, whose substituted noise
+	// after a seek to 50000 is up to 0.065 from what decoding straight through
+	// has there, though the seek lands on the right frame.
+	tol := 0.05
+	if runtime.GOOS == "windows" {
+		tol = 0.07
+	}
+	seekLands(t, b, got, tol, 0, 1, 4096, 50000, 123457)
 }
 
 // AAC's packets each decode to 1024 frames, whatever its container says they

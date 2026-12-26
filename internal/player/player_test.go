@@ -239,7 +239,9 @@ func (s picky) Stream(id, _ string) (*music.Stream, error) {
 		return nil, music.ErrUnavailable
 	}
 	path, err := filepath.Abs("testdata/seek.mp3")
-	return &music.Stream{URL: "file://" + filepath.ToSlash(path), Type: "mp3"}, err
+	// Through FileURL: "file://" + a Windows path made C: the URL's host, so
+	// the songs never loaded and Previous and SetSpeed failed there.
+	return &music.Stream{URL: music.FileURL(path), Type: "mp3"}, err
 }
 
 // pickyQueue is a, b and c, of which b can't play.
