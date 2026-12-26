@@ -1,7 +1,7 @@
 {
   "id": "youtube-music",
   "name": "YouTube Music",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "minAppVersion": "0.1.8",
   "main": "index.js",
   "playback": "stream",
@@ -33,7 +33,7 @@
     {
       "key": "browser",
       "label": "Browser to sign in with",
-      "help": "Leave empty for your default browser. Or chrome, safari, firefox, edge, brave, chromium, opera, vivaldi or whale, with a profile as in chrome:Profile 1, or app to sign in in a window of the app"
+      "help": "Leave empty to sign in in a window of the app. Or chrome, safari, firefox, edge, brave, chromium, opera, vivaldi or whale, with a profile as in chrome:Profile 1"
     },
     {
       "key": "browserPath",

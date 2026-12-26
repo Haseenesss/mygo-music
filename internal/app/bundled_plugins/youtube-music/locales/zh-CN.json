@@ -19,7 +19,7 @@
   "Leave empty to find Chrome, Chromium, Brave or Edge by itself. Or the full path to the program of a Chrome-family browser, for one it doesn't find": "留空则自动寻找 Chrome、Chromium、Brave 或 Edge；找不到时也可以填 Chrome 系浏览器程序的完整路径",
   "Node.js 22 or newer is needed for the headless player": "无头浏览器播放需要 Node.js 22 或更高版本",
   "the headless player stopped": "无头浏览器播放器中止了",
-  "Leave empty for your default browser. Or chrome, safari, firefox, edge, brave, chromium, opera, vivaldi or whale, with a profile as in chrome:Profile 1, or app to sign in in a window of the app": "留空则使用默认浏览器。也可以填 chrome、safari、firefox、edge、brave、chromium、opera、vivaldi 或 whale，指定配置文件可写成 chrome:Profile 1；填 app 则在应用内窗口登录",
+  "Leave empty to sign in in a window of the app. Or chrome, safari, firefox, edge, brave, chromium, opera, vivaldi or whale, with a profile as in chrome:Profile 1": "留空则在应用内窗口登录。也可以填 chrome、safari、firefox、edge、brave、chromium、opera、vivaldi 或 whale，指定配置文件可写成 chrome:Profile 1",
   "Unknown browser in the settings: use chrome, safari, firefox, edge, brave, chromium, opera, vivaldi, whale or app": "设置中的浏览器无法识别：请填写 chrome、safari、firefox、edge、brave、chromium、opera、vivaldi、whale 或 app",
   "Signing in from your browser needs yt-dlp: install it with Homebrew": "从浏览器登录需要 yt-dlp：请用 Homebrew 安装",
   "Allow MyGo Music Full Disk Access in System Settings > Privacy & Security to read Safari's cookies": "读取 Safari 的 Cookie 需要在 系统设置 > 隐私与安全性 > 完全磁盘访问权限 中允许 MyGo Music",

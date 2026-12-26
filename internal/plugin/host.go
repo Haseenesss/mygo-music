@@ -154,6 +154,16 @@ func (p *Plugin) installHost(v *vm) error {
 			}
 			return moejs.Undefined(), os.RemoveAll(filepath.Join(p.data, name))
 		}),
+		// removeFile removes one of the audio files the plugin fetched, by the
+		// name it was written under: the rest of its data isn't its to remove
+		// here, as it holds the plugin's settings.
+		"removeFile": moejs.NativeFunc(func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			name := moejs.Arg(args, 0).String()
+			if !filepath.IsLocal(name) || filepath.Base(name) != name || !strings.HasPrefix(name, "audio-") {
+				return moejs.Undefined(), fmt.Errorf("not an audio file of the plugin's data: %s", name)
+			}
+			return moejs.Undefined(), os.Remove(filepath.Join(p.data, name))
+		}),
 		"waitForRedirect": moejs.NativeFunc(p.waitForRedirect(v)),
 		"signInInput":     moejs.NativeFunc(p.signInInput(v)),
 		"webSignIn":       moejs.NativeFunc(p.webSignIn(v)),

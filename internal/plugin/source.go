@@ -293,7 +293,7 @@ func (p *Plugin) LyricsFor(t music.Track) (*music.Lyrics, error) {
 
 func (p *Plugin) Stream(id, quality string) (*music.Stream, error) {
 	var s music.Stream
-	if err := p.call("stream", map[string]string{"id": id, "quality": quality}, &s); err != nil {
+	if err := p.callWithin(streamTimeout, "stream", map[string]string{"id": id, "quality": quality}, &s); err != nil {
 		return nil, err
 	}
 	// The plugin's requestHeaders for audio go with it, under what the

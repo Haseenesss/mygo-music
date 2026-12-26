@@ -5,12 +5,12 @@
 // signature or PO token has to be worked out by us — the page's own player
 // data and its ustreamer config are what the requests carry.
 //
-//   node headless.mjs <videoId> <outFile> [--browser <path>] [--timeout <ms>]
+//   node headless.mjs <videoId> <outFile> [--browser <path>] [--timeout <ms>] [--deadline <ms>]
 //
 // Prints `progress <0-100>` lines and finally `ok <json>` on stdout; failures
 // go to stderr and exit non-zero. Needs Node 22+ (global WebSocket).
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import https from "node:https";
 import os from "node:os";
@@ -156,6 +156,30 @@ export function readSabrResponse(buf) {
 
 // ---------- browser ----------
 
+// Chrome hands off to a real browser process and the spawned pid exits, so killing
+// child.pid misses the whole tree; on Windows the reliable handle is the profile dir
+// we passed in --user-data-dir (unique per run).
+function killTree(child, dir) {
+  if (child && child.exitCode === null) {
+    try {
+      child.kill();
+    } catch {}
+  }
+  if (process.platform === "win32") {
+    try {
+      spawnSync("taskkill", ["/pid", String(child?.pid), "/T", "/F"], { stdio: "ignore" });
+    } catch {}
+    if (dir) {
+      // Any Chromium-family binary can be the one holding the profile (Chrome, Edge, Brave...).
+      const filter = "Name = 'chrome.exe' OR Name = 'msedge.exe' OR Name = 'brave.exe' OR Name = 'chromium.exe'";
+      const sel = `Get-CimInstance Win32_Process -Filter "${filter}" | Where-Object { $_.CommandLine -like '*${dir.replace(/'/g, "''")}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+      try {
+        spawnSync("powershell", ["-NoProfile", "-Command", sel], { stdio: "ignore", timeout: 15000 });
+      } catch {}
+    }
+  }
+}
+
 function browserCandidates(explicit) {
   const list = [];
   if (explicit) list.push(explicit);
@@ -238,24 +262,39 @@ async function withPage(bin, timeoutMs, fn) {
       }
       if (m.method) for (const l of listeners) l(m);
     };
+    // The browser going away must not leave a send() waiting on an answer
+    // that never comes.
+    ws.onclose = () => {
+      for (const p of pending.values()) p.reject(new Error("browser DevTools closed"));
+      pending.clear();
+    };
     const send = (method, params = {}, sessionId) =>
       new Promise((resolve, reject) => {
+        if (ws.readyState !== 1) return reject(new Error("browser DevTools is closed"));
         const id = nextId++;
         pending.set(id, { resolve, reject });
         ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
       });
     return await fn({ send, onEvent: (l) => listeners.push(l) });
   } finally {
+    // Ask Chrome to shut itself down (cleanest: it reaps its own helper processes).
+    try {
+      if (ws?.readyState === 1) ws.send(JSON.stringify({ id: 0, method: "Browser.close" }));
+    } catch {}
     try {
       ws?.close();
     } catch {}
-    try {
-      child.kill();
-    } catch {}
-    await Promise.race([exited, sleep(2000)]);
-    try {
-      fs.rmSync(dir, { recursive: true, force: true });
-    } catch {}
+    await Promise.race([exited, sleep(1500)]);
+    killTree(child, dir);
+    await sleep(300);
+    for (let i = 0; i < 7; i++) {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true });
+        break;
+      } catch {
+        await sleep(200);
+      }
+    }
   }
 }
 
@@ -394,8 +433,12 @@ function postSabr(url, body, family) {
 }
 
 // Downloads the whole track's audio as init + media segments, in order.
-export async function downloadAudio(watch, { onProgress } = {}) {
+export async function downloadAudio(watch, { onProgress, timeoutMs = 120000 } = {}) {
   const { sabrUrl, ustreamer, audio, durationMs } = watch;
+  // A live stream, or a page that didn't say how long the track is, has no
+  // end to download to: the caller falls back to the live address instead.
+  if (!(durationMs > 0)) throw new Error("the track's length is unknown (a live stream?)");
+  const deadline = Date.now() + timeoutMs;
   const ustreamerBuf = Buffer.from(ustreamer, "base64");
   const family = ipFamilyOf(sabrUrl);
   let itag = null;
@@ -406,6 +449,7 @@ export async function downloadAudio(watch, { onProgress } = {}) {
   let bufferedEnd = 0;
   const maxRounds = 200;
   for (let round = 0; round < maxRounds; round++) {
+    if (Date.now() > deadline) throw new Error("downloading the audio took too long");
     const seqs = [...segs.keys()].sort((a, b) => a - b);
     const body = sabrRequest({
       playerTimeMs: bufferedEnd,
@@ -461,15 +505,20 @@ async function main(argv) {
   const positional = [];
   const opts = {};
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--browser" || argv[i] === "--timeout") opts[argv[i].slice(2)] = argv[++i];
+    if (argv[i] === "--browser" || argv[i] === "--timeout" || argv[i] === "--deadline") opts[argv[i].slice(2)] = argv[++i];
     else positional.push(argv[i]);
   }
+  const started = Date.now();
   const [videoId, outFile] = positional;
-  if (!videoId || !outFile) throw new Error("usage: headless.mjs <videoId> <outFile> [--browser <path>] [--timeout <ms>]");
+  if (!videoId || !outFile) throw new Error("usage: headless.mjs <videoId> <outFile> [--browser <path>] [--timeout <ms>] [--deadline <ms>]");
   if (typeof WebSocket === "undefined") throw new Error("Node.js 22 or newer is needed (no WebSocket)");
   const timeoutMs = Number(opts.timeout) || 30000;
+  // How long the whole run may take, the page and the audio together.
+  const deadlineMs = Number(opts.deadline) || 150000;
   const watch = await readWatchPage(videoId, { browser: opts.browser, timeoutMs });
-  const dl = await downloadAudio(watch, { onProgress: (p) => console.log(`progress ${p}`) });
+  const left = deadlineMs - (Date.now() - started);
+  if (left <= 0) throw new Error("reading the watch page took too long");
+  const dl = await downloadAudio(watch, { onProgress: (p) => console.log(`progress ${p}`), timeoutMs: left });
   if (!dl.completed) throw new Error("the track did not finish downloading");
   if (dl.expected && dl.bytes !== dl.expected) throw new Error(`the audio is ${dl.bytes} bytes, not ${dl.expected}`);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });

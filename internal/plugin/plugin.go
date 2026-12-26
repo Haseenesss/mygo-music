@@ -44,6 +44,9 @@ import (
 
 const (
 	callTimeout = 30 * time.Second
+	// Finding a stream can take a while: a plugin may start a browser for it,
+	// and wait for a watch page and the track's audio to come down.
+	streamTimeout = 3 * time.Minute
 	// Signing in waits for the listener, in their browser.
 	signInTimeout = 5 * time.Minute
 	// A runtime that doesn't take on a task in this long is stuck in the

@@ -472,19 +472,6 @@ const browserNames = {
   whale: "Whale",
 };
 
-// The default browser, by its macOS bundle ID or Linux desktop file.
-const browserIds = [
-  [/^com\.google\.chrome$|^google-chrome/, "chrome"],
-  [/^com\.apple\.safari$/, "safari"],
-  [/^org\.mozilla\.firefox|^firefox/, "firefox"],
-  [/^com\.microsoft\.edgemac$|^microsoft-edge/, "edge"],
-  [/^com\.brave\.browser$|^brave-browser/, "brave"],
-  [/^org\.chromium\.chromium$|^chromium/, "chromium"],
-  [/^com\.operasoftware\.opera$|^opera/, "opera"],
-  [/^com\.vivaldi\.vivaldi$|^vivaldi/, "vivaldi"],
-  [/^com\.naver\.whale$|^naver-whale/, "whale"],
-];
-
 // Answers what a program writes, and what it said otherwise, given input and
 // giving up on it after timeout.
 async function run(path, args, { input = "", timeout = 15000 } = {}) {
@@ -497,50 +484,6 @@ async function run(path, args, { input = "", timeout = 15000 } = {}) {
   const code = await proc.wait();
   clearTimeout(timer);
   return { code, lines, errors: proc.errorOutput() };
-}
-
-// The listener's default browser, as yt-dlp names it, or "" when it isn't one
-// yt-dlp reads.
-async function defaultBrowser() {
-  let id = "";
-  try {
-    if (host.platform === "darwin") {
-      const { code, lines } = await run("/usr/bin/defaults", [
-        "read", "com.apple.LaunchServices/com.apple.launchservices.secure", "LSHandlers",
-      ]);
-      // Never chosen, it's Safari.
-      if (code !== 0) return "safari";
-      id = httpsHandler(lines.join("\n")) || "com.apple.safari";
-    } else if (host.platform === "linux") {
-      const { lines } = await run("xdg-settings", ["get", "default-web-browser"]);
-      id = (lines[0] || "").trim();
-    }
-  } catch (e) {
-    if (/allowed/.test(e.message)) throw fail("setup", t("Allow YouTube Music to start programs in its settings"));
-    return "";
-  }
-  id = id.toLowerCase();
-  return browserIds.find(([re]) => re.test(id))?.[1] || "";
-}
-
-// The app that opens https links, in what `defaults read` lists of LaunchServices.
-function httpsHandler(plist) {
-  let depth = 0;
-  let start = -1;
-  for (let i = 0; i < plist.length; i++) {
-    const c = plist[i];
-    if (c === "{" && ++depth === 1) start = i;
-    if (c === "}" && --depth === 0 && start >= 0) {
-      const entry = plist.slice(start, i);
-      if (/LSHandlerURLScheme = "?https"?;/.test(entry)) {
-        for (const m of entry.matchAll(/LSHandlerRoleAll = "?([^";]+)"?;/g)) {
-          if (m[1] !== "-") return m[1];
-        }
-      }
-      start = -1;
-    }
-  }
-  return "";
 }
 
 // Which browser to sign in with, as yt-dlp takes it, such as "chrome" or
@@ -1297,9 +1240,10 @@ async function report(id) {
       wtUrl.searchParams.set("et", "30");
       wtUrl.searchParams.set("cmt", "30");
       wtUrl.searchParams.set("state", "playing");
-      await fetch(wtUrl.href, {
+      const wt = await fetch(wtUrl.href, {
         headers: { "user-agent": webUA, referer: `${site}/`, ...authHeaders(wtUrl.origin) },
       });
+      if (!wt.ok) throw new Error(`${wt.status}`);
     } catch (e) {
       console.warn(`reporting watchtime for ${id}: ${e.message}`);
     }
@@ -1537,40 +1481,82 @@ const childPath = (dir, name) => `${String(dir).replace(/[\\/]+$/, "")}/${name}`
 // own player data and SABR request are used to fetch the audio alone (an
 // audio-only SABR stream) — no ads are ever played, and nothing has to be
 // signed. headless.mjs is the little Node program that drives the browser.
+// A track's ID is a YouTube one: it goes into a file name, so nothing else
+// is taken.
+const trackId = /^[A-Za-z0-9_-]{1,64}$/;
+
+// How long the headless player has for a whole track: long enough for a slow
+// watch page and a long download, short enough to be under the app's wait for
+// a stream.
+const headlessFor = 150 * 1000;
+
 async function throughHeadless(id) {
+  if (!trackId.test(id)) throw new Error("not a track ID");
   const node = await program("node", "--version");
   if (!node) throw new Error(t("Node.js 22 or newer is needed for the headless player"));
   const file = childPath(host.dataDir, `audio-${id}.webm`);
-  const args = [childPath(host.dir, "headless.mjs"), id, file];
+  const args = [childPath(host.dir, "headless.mjs"), id, file, "--timeout", "30000", "--deadline", String(headlessFor - 5000)];
   const browser = (host.setting("browserPath") || "").trim();
   if (browser) args.push("--browser", browser);
   const proc = host.spawn(node, args);
   proc.closeStdin();
   let done = null;
-  for (let line; (line = await proc.readLine()) !== null; ) {
-    if (line.startsWith("ok ")) done = JSON.parse(line.slice(3));
+  // What the script doesn't end by its own deadline, this does.
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    try {
+      proc.kill();
+    } catch (e) {}
+  }, headlessFor);
+  try {
+    for (let line; (line = await proc.readLine()) !== null; ) {
+      if (line.startsWith("ok ")) done = JSON.parse(line.slice(3));
+    }
+  } finally {
+    clearTimeout(timer);
   }
   const code = await proc.wait();
-  if (code !== 0 || !done) {
+  if (expired || code !== 0 || !done) {
+    removeFile(file);
+    if (expired) throw new Error(t("the audio didn't start in time"));
     const said = (proc.errorOutput() || "").trim().split("\n").filter(Boolean).pop() || "";
     throw new Error(said.replace(/^headless:\s*/, "") || t("the headless player stopped"));
   }
   return { file, gain: done.gain, direct: true, web: true };
 }
 
+// Removes a file the plugin wrote in its data folder, as the audio the
+// headless player leaves for ffmpeg to read. The app takes its name alone.
+function removeFile(path) {
+  try {
+    host.removeFile(String(path).split(/[\\/]/).pop());
+  } catch (e) {}
+}
+
+// What is being found right now, by track: the same track asked for twice at
+// once, as when it's fetched ahead and then played, waits for one answer.
+const locating = new Map();
+
 async function locate(id) {
   const known = located.get(id);
   if (known && Date.now() - known.at < locatedFor) return known;
-  let found;
-  try {
-    found = await throughHeadless(id);
-  } catch (e) {
-    console.warn(`playing ${id} as a headless browser: ${e.message}`);
-    found = await secondChoice(id);
-  }
-  found.at = Date.now();
-  located.set(id, found);
-  return found;
+  const busy = locating.get(id);
+  if (busy) return busy;
+  const finding = (async () => {
+    let found;
+    try {
+      found = await throughHeadless(id);
+    } catch (e) {
+      console.warn(`playing ${id} as a headless browser: ${e.message}`);
+      found = await secondChoice(id);
+    }
+    found.at = Date.now();
+    located.set(id, found);
+    return found;
+  })().finally(() => locating.delete(id));
+  locating.set(id, finding);
+  return finding;
 }
 
 // What plays a track when the headless browser can't: the Vision Pro app's
@@ -1782,6 +1768,14 @@ async function serve(source, bitRate) {
     clearTimeout(timer);
     const at = serving.indexOf(proc);
     if (at >= 0) serving.splice(at, 1);
+    // ffmpeg has read all of the headless player's file by now: it goes, and
+    // so does what points at it.
+    if (source.file) {
+      for (const [key, val] of located) {
+        if (val.file === source.file) located.delete(key);
+      }
+      removeFile(source.file);
+    }
   });
   // It says what it's reading right before it opens the port. Trying the port
   // isn't a way to find out: it would take the one request ffmpeg answers.
