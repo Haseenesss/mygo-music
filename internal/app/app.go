@@ -604,7 +604,9 @@ func Run() error {
 			a.keepSession()
 			a.syncCaptions()
 			cur := a.pl.Current()
-			playing := a.pl.Playing()
+			// Opening a track isn't listening to it: it's counted from the
+			// moment its audio is here and playing.
+			playing := a.pl.Playing() && !a.pl.Opening()
 			if a.playHistory != nil {
 				a.playHistory.Sync(cur, playing)
 			}

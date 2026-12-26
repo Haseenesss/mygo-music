@@ -6,6 +6,7 @@ package history
 import (
 	"bufio"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -243,7 +244,9 @@ func (s *Store) flushLocked(now time.Time, naturalEnd bool) {
 		ListenedMs: listened.Milliseconds(),
 		Completed:  completed,
 	}
-	_ = s.appendLocked(entry)
+	if err := s.appendLocked(entry); err != nil {
+		log.Printf("history: %v", err)
+	}
 }
 
 func (s *Store) appendLocked(e Entry) error {
@@ -271,11 +274,11 @@ func (s *Store) Append(e Entry) error {
 }
 
 func (s *Store) readAll() ([]Entry, error) {
+	// Held across the read, so it never sees a write half done.
 	s.mu.Lock()
-	path := s.path
-	s.mu.Unlock()
+	defer s.mu.Unlock()
 
-	f, err := os.Open(path)
+	f, err := os.Open(s.path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil

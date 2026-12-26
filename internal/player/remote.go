@@ -357,6 +357,10 @@ func (p *Player) remoteGoes(r *remote, st *music.RemoteState, settling bool) {
 // remoteEnded goes on from the track the source finished, by the queue's order
 // and the listener's repeat.
 func (p *Player) remoteEnded(r *remote) {
+	// A track a remote source finished is a track finished, as an ended one is.
+	if p.track != nil && p.OnEnded != nil {
+		p.OnEnded(*p.track)
+	}
 	switch {
 	case p.repeat == RepeatOne:
 		p.load(p.at)

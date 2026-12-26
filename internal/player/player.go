@@ -410,6 +410,10 @@ func (p *Player) Loading() bool {
 	return p.loading || p.awaiting || p.watch != nil && p.watch.starved()
 }
 
+// Opening reports whether the current track is still being opened, before any
+// of it has played: what it waits on isn't time spent listening to it.
+func (p *Player) Opening() bool { return p.loading }
+
 // Ready reports whether the current track has loaded, to play.
 func (p *Player) Ready() bool { return p.out != nil || p.remote != nil && p.remote.started }
 
@@ -764,7 +768,10 @@ func (p *Player) loadSkipping(at, skipped, dir int, play bool, from time.Duratio
 	p.recorded = ""
 	p.announce(&t, nil)
 	p.refill()
-	p.stateChanged()
+	// Skipping and loading aren't playing: Changed hears that the track before
+	// has stopped the moment its wait for the next one begins, not when the
+	// next one's audio is finally here.
+	p.sync()
 
 	p.loadCover(gen, &t)
 	p.loadLyrics(gen, src, t)
