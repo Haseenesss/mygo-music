@@ -25,7 +25,9 @@ jobs:
       matrix:
         include:
           - { name: Linux, os: ubuntu-latest }
-          - { name: macOS, os: macos-latest }
+          # Intel: the arm64 runners went unacquired for lack of capacity,
+          # and the job was cancelled before it began.
+          - { name: macOS, os: macos-15-intel }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
