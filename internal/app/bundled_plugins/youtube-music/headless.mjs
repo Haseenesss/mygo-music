@@ -12,9 +12,11 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import https from "node:https";
 import os from "node:os";
 import path from "node:path";
+import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
 const UA =
@@ -208,8 +210,24 @@ function browserCandidates(explicit) {
   return list;
 }
 
+function proxyConfig() {
+  const noProxy = (process.env.NO_PROXY || process.env.no_proxy || "").trim();
+  if (noProxy === "*") return { direct: true, url: "" };
+  const url = (
+    process.env.HTTPS_PROXY ||
+    process.env.https_proxy ||
+    process.env.HTTP_PROXY ||
+    process.env.http_proxy ||
+    process.env.ALL_PROXY ||
+    process.env.all_proxy ||
+    ""
+  ).trim();
+  return { direct: false, url };
+}
+
 function launchBrowser(bin) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mygo-ytm-"));
+  const proxy = proxyConfig();
   const args = [
     "--headless=new",
     "--remote-debugging-port=0",
@@ -219,6 +237,11 @@ function launchBrowser(bin) {
     "--mute-audio",
     "--autoplay-policy=no-user-gesture-required",
     "--disable-background-networking",
+    ...(proxy.direct
+      ? ["--no-proxy-server"]
+      : proxy.url
+        ? [`--proxy-server=${proxy.url}`, "--proxy-bypass-list=localhost;127.0.0.1;[::1]"]
+        : []),
     `--user-agent=${UA}`,
     `--user-data-dir=${dir}`,
     "about:blank",
@@ -409,15 +432,53 @@ function ipFamilyOf(url) {
   return ip.includes(":") ? 6 : ip ? 4 : undefined;
 }
 
-function postSabr(url, body, family) {
+function openProxyTunnel(proxyUrl, targetHost, targetPort) {
   return new Promise((resolve, reject) => {
-    const u = new URL(url);
+    const pu = new URL(proxyUrl);
+    const mod = pu.protocol === "https:" ? https : http;
+    const headers = { Host: `${targetHost}:${targetPort}` };
+    if (pu.username || pu.password) {
+      const cred = Buffer.from(`${decodeURIComponent(pu.username)}:${decodeURIComponent(pu.password)}`).toString("base64");
+      headers["Proxy-Authorization"] = `Basic ${cred}`;
+    }
+    const req = mod.request({
+      hostname: pu.hostname,
+      port: pu.port || (pu.protocol === "https:" ? 443 : 80),
+      method: "CONNECT",
+      path: `${targetHost}:${targetPort}`,
+      headers,
+    });
+    req.setTimeout(30000, () => req.destroy(new Error("proxy CONNECT timed out")));
+    req.on("connect", (res, socket) => {
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        reject(new Error(`proxy CONNECT failed with status ${res.statusCode}`));
+        return;
+      }
+      const tlsSocket = tls.connect({ socket, servername: targetHost });
+      tlsSocket.once("error", reject);
+      tlsSocket.once("secureConnect", () => resolve(tlsSocket));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+async function postSabr(url, body, family) {
+  const u = new URL(url);
+  const proxy = proxyConfig();
+  let tlsSocket = null;
+  if (!proxy.direct && /^https?:\/\//i.test(proxy.url)) {
+    tlsSocket = await openProxyTunnel(proxy.url, u.hostname, u.port || 443);
+  }
+  return new Promise((resolve, reject) => {
     const req = https.request(
       {
         hostname: u.hostname,
+        port: u.port || 443,
         path: u.pathname + u.search,
         method: "POST",
-        family,
+        ...(tlsSocket ? { agent: false, createConnection: () => tlsSocket } : { family }),
         headers: { "content-type": "application/x-protobuf", "user-agent": UA, accept: "*/*", "content-length": body.length },
       },
       (res) => {
@@ -427,7 +488,10 @@ function postSabr(url, body, family) {
       },
     );
     req.setTimeout(30000, () => req.destroy(new Error("SABR request timed out")));
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (tlsSocket) tlsSocket.destroy();
+      reject(err);
+    });
     req.end(body);
   });
 }

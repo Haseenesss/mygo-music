@@ -304,6 +304,8 @@ type app struct {
 
 	settings    settings
 	settingsRev *ui.Signal[int]
+	proxyText   *ui.Signal[string]
+	proxyErr    *ui.Signal[string]
 	speed       *ui.Signal[float64] // how fast songs and episodes play, as the speed button shows it
 	updaterRev  *ui.Signal[int]
 	localRev    *ui.Signal[int]
@@ -363,6 +365,8 @@ func newApp() *app {
 		underTop:        ui.NewSignal(false),
 		underBottom:     ui.NewSignal(false),
 		settingsRev:     ui.NewSignal(0),
+		proxyText:       ui.NewSignal(""),
+		proxyErr:        ui.NewSignal(""),
 		speed:           ui.NewSignal(1.0),
 		updaterRev:      ui.NewSignal(0),
 		localRev:        ui.NewSignal(0),
@@ -568,9 +572,13 @@ func Run() error {
 		return nil
 	}
 	a := newApp()
-	a.useUpdater(i18n.Resolve(loadSettings().Language, systemLanguages()))
+	initial := loadSettings()
+	initial.applyProxy()
+	a.useUpdater(i18n.Resolve(initial.Language, systemLanguages()))
 	mygo.App.WhenReady(func() {
 		a.settings = loadSettings()
+		a.settings.applyProxy()
+		a.proxyText.Set(a.settings.ProxyURL)
 		a.settings.applyAppearance()
 		i18n.SetLanguage(i18n.Resolve(a.settings.Language, systemLanguages()))
 		a.npPane.Set(a.lyricsPaneChosen())
