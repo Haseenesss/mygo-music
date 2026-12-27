@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"mygo-music/internal/i18n"
+	"mygo-music/internal/netproxy"
 )
 
 // settings are the listener's choices, kept in settings.json in the user
@@ -98,6 +99,10 @@ type settings struct {
 	// Agents lets coding agents, as Claude Code, see and change what plays,
 	// over MCP (agents.go).
 	Agents bool `json:"agents"`
+	// ProxyMode is how outbound requests reach the network: system, custom, or direct.
+	ProxyMode string `json:"proxyMode,omitempty"`
+	// ProxyURL is the proxy server address used when ProxyMode is custom.
+	ProxyURL string `json:"proxyURL,omitempty"`
 	// SearchHistory keeps submitted keywords, most recent first.
 	SearchHistory []string `json:"searchHistory,omitempty"`
 
@@ -105,7 +110,7 @@ type settings struct {
 }
 
 func defaultSettings() settings {
-	return settings{Language: i18n.System, NotchActivity: true, Quality: "high", Appearance: "system", Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Agents: true}
+	return settings{Language: i18n.System, NotchActivity: true, Quality: "high", Appearance: "system", Volume: 0.8, Normalize: true, AppIcon: "dock-and-menubar", CacheMB: 2048, Agents: true, ProxyMode: netproxy.ModeSystem}
 }
 
 func settingsPath() (string, error) {
@@ -143,6 +148,14 @@ func (s settings) save() error {
 		return err
 	}
 	return os.WriteFile(path, b, 0o600)
+}
+
+// applyProxy configures the global HTTP transport and subprocess proxy env.
+func (s settings) applyProxy() error {
+	return netproxy.Configure(netproxy.Config{
+		Mode: s.ProxyMode,
+		URL:  s.ProxyURL,
+	})
 }
 
 // applyAppearance makes the windows light, dark, or follow the system. Only

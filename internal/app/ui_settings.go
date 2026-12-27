@@ -15,6 +15,7 @@ import (
 	"mygo-music/internal/i18n"
 	"mygo-music/internal/local"
 	"mygo-music/internal/music"
+	"mygo-music/internal/netproxy"
 	"mygo-music/internal/plugin"
 )
 
@@ -67,6 +68,7 @@ func (a *app) openPlugins() {
 // changed applies the settings everywhere and keeps them.
 func (a *app) changed() {
 	a.settings.save()
+	a.settings.applyProxy()
 	a.settings.applyAppearance()
 	if a.notch != nil {
 		a.notch.setEnabled(a.settings.Notch)
@@ -239,12 +241,14 @@ func (a *app) settingsView() {
 				page       string
 				query      string
 				lang       string
+				proxyMode  string
 				libsRev    int
 				cacheUsed  int64
 				capRev     int
 				updaterRev int
 			}
 			ck := ui.NewMemo(func() contentKey {
+				a.settingsRev.Get()
 				capRev := 0
 				if a.captions.rev != nil {
 					capRev = a.captions.rev.Get()
@@ -253,6 +257,7 @@ func (a *app) settingsView() {
 					page:       a.settingsPage.Get(),
 					query:      queryMemo.Get(),
 					lang:       langMemo.Get(),
+					proxyMode:  a.settings.ProxyMode,
 					libsRev:    a.libsRev.Get(),
 					cacheUsed:  a.cacheUsed.Get(),
 					capRev:     capRev,
@@ -661,6 +666,96 @@ func (a *app) settingsSections(p palette) []settingsSection {
 				a.clearCache()
 			})
 		})
+	})
+
+	add("network", T("Network"), iconGlobe, func(row settingsRow, block settingsBlock) {
+		mode := s.ProxyMode
+		if mode == "" {
+			mode = netproxy.ModeSystem
+		}
+		desc := T("Use your computer's proxy settings for requests, plugins and downloads")
+		switch mode {
+		case netproxy.ModeSystem:
+			if detected := netproxy.DetectedSummary(); detected != "" {
+				desc = Tf("Use your computer's proxy settings. Currently using %s.", detected)
+			}
+		case netproxy.ModeCustom:
+			desc = T("Send requests, plugins and downloads through a proxy server you choose")
+		case netproxy.ModeDirect:
+			desc = T("Connect directly without using a proxy")
+		}
+		row(T("Proxy"), desc, func() {
+			modes := []string{netproxy.ModeSystem, netproxy.ModeCustom, netproxy.ModeDirect}
+			idxOf := func() int {
+				a.settingsRev.Get()
+				for k, m := range modes {
+					if m == s.ProxyMode {
+						return k
+					}
+				}
+				return 0
+			}
+			sel := ui.NewSignal(ui.Untrack(idxOf))
+			ui.Watch(idxOf, func(i, _ int) { sel.Set(i) })
+			segmented(sel, func(i int) {
+				s.ProxyMode = modes[i]
+				if a.proxyErr != nil {
+					a.proxyErr.Set("")
+				}
+				a.changed()
+			}, T("System"), T("Custom"), T("Off"))
+		})
+		if mode == netproxy.ModeCustom {
+			if a.proxyText == nil {
+				a.proxyText = ui.NewSignal(s.ProxyURL)
+			}
+			if a.proxyErr == nil {
+				a.proxyErr = ui.NewSignal("")
+			}
+			row(T("Proxy Address"), T("HTTP, HTTPS or SOCKS5 address with port, such as 127.0.0.1:7890 or socks5://127.0.0.1:1080"), func() {
+				save := func() {
+					raw := strings.TrimSpace(a.proxyText.Peek())
+					if raw == "" {
+						a.proxyErr.Set("")
+						if s.ProxyURL != "" {
+							s.ProxyURL = ""
+							a.changed()
+						}
+						return
+					}
+					u, err := netproxy.ParseURL(raw)
+					if err != nil {
+						a.proxyErr.Set(T("Enter a valid http://, https:// or socks5:// address with a port"))
+						return
+					}
+					normalized := u.String()
+					a.proxyErr.Set("")
+					if a.proxyText.Peek() != normalized {
+						a.proxyText.Set(normalized)
+					}
+					if s.ProxyURL != normalized {
+						s.ProxyURL = normalized
+						a.changed()
+					}
+				}
+				ui.Column().Style(style.Gap(4), style.Align(style.End)).Children(func() {
+					in := ui.TextInput(a.proxyText).
+						Placeholder("127.0.0.1:7890").
+						OnSubmit(save)
+					in.Key("proxy-address").
+						Label(T("Proxy Address")).
+						Style(style.Width(240), style.FontSize(13)).
+						OnFocus(func(focused bool) {
+							if !focused {
+								save()
+							}
+						})
+					ui.Show(func() bool { return a.proxyErr.Get() != "" }, func() {
+						ui.Text(func() string { return a.proxyErr.Get() }).Style(style.FontSize(11.5), style.TextColor(p.accent), style.MaxWidth(240), style.LineHeight(1.35))
+					})
+				})
+			})
+		}
 	})
 
 	if a.captionsShown() && a.anyCan("shows") {
